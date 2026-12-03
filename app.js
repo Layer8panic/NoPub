@@ -13,6 +13,8 @@ const S = {
 };
 const cfg = Object.assign({ sb: true, auto: true, resume: true, region: 'IT', native: true, tipPip: true }, S.get('cfg', {}));
 const saveCfg = () => S.set('cfg', cfg);
+const SB = { sponsor: 'Sponsor', intro: 'Intro e sigle', outro: 'Finali e titoli di coda', selfpromo: 'Autopromozione', interaction: 'Richieste di iscrizione e like', preview: 'Anteprime e riassunti', music_offtopic: 'Parti senza musica nei video musicali', filler: 'Divagazioni e battute fuori tema' };
+cfg.sbCats = Object.assign({ sponsor: true, intro: true, outro: true, selfpromo: true, interaction: true, preview: true, music_offtopic: true, filler: false }, cfg.sbCats || {});
 
 /* cronologia video e ricerche */
 const H = {
@@ -349,7 +351,7 @@ function youPage(tab = S.get('youTab', 'v')) {
   if (tab === 'v') yb.innerHTML = hist.length ? Object.entries(groups).map(([k, l]) => `<div class="dayhdr">${k}</div><div class="list">${l.map(v => li(v, 1)).join('')}</div>`).join('') : emptyBox('clock', 'I video che guardi compaiono qui. Restano solo su questo dispositivo.');
   else if (tab === 'q') yb.innerHTML = qs.length ? `<ul class="sugg" style="padding:0">${qs.map(t => `<li class="recent"><button data-q="${esc(t)}">${ico('clock')}<span>${esc(t)}</span></button><button class="icon-btn" data-rmq="${esc(t)}" aria-label="Rimuovi">${ico('x')}</button></li>`).join('')}</ul>` : emptyBox('search', 'Nessuna ricerca salvata.');
   else yb.innerHTML = `<div class="set" style="margin-top:8px">
-      <label><span>Salta sponsor (SponsorBlock)<small>Salta in automatico sponsor, autopromozioni e richieste di iscrizione</small></span><input type="checkbox" class="sw" data-k="sb" ${cfg.sb ? 'checked' : ''}></label>
+      <label><span>Salto automatico (SponsorBlock)<small>Salta sponsor, intro, finali, autopromozioni e richieste di iscrizione. Le singole voci si scelgono dal pulsante Salta sotto il video.</small></span><input type="checkbox" class="sw" data-k="sb" ${cfg.sb ? 'checked' : ''}></label>
       <label><span>Riproduzione automatica<small>A fine video parte il prossimo</small></span><input type="checkbox" class="sw" data-k="auto" ${cfg.auto ? 'checked' : ''}></label>
       <label><span>Riprendi da dove eri rimasto</span><input type="checkbox" class="sw" data-k="resume" ${cfg.resume ? 'checked' : ''}></label>
       <label><span>Prova il player nativo<small>Se un'istanza fornisce il flusso diretto: PiP e audio a schermo spento più affidabili</small></span><input type="checkbox" class="sw" data-k="native" ${cfg.native ? 'checked' : ''}></label>
@@ -381,7 +383,7 @@ async function watchPage(id, t) {
         <button class="act" id="aPip">${ico('pip')}Finestra</button>
         <button class="act" id="aShare">${ico('share')}Condividi</button>
         <button class="act" id="aTimer">${ico('moon')}<span>Timer</span></button>
-        <button class="act ${cfg.sb ? 'on' : ''}" id="aSb">${ico('shield')}Sponsor</button>
+        <button class="act ${cfg.sb ? 'on' : ''}" id="aSb">${ico('shield')}Salta</button>
         <button class="act" id="aLoop">${ico('loop')}Ripeti</button>
         <a class="act" href="https://www.youtube.com/watch?v=${id}" target="_blank" rel="noopener">${ico('yt')}YouTube</a>
       </div>
@@ -393,7 +395,7 @@ async function watchPage(id, t) {
   $('#aPip').onclick = () => P.pip();
   $('#aShare').onclick = share;
   $('#aTimer').onclick = timerSheet;
-  $('#aSb').onclick = e => { cfg.sb = !cfg.sb; saveCfg(); e.currentTarget.classList.toggle('on', cfg.sb); toast(cfg.sb ? 'Salto sponsor attivo' : 'Salto sponsor disattivato'); };
+  $('#aSb').onclick = sbSheet;
   $('#aLoop').onclick = e => { P.loop = !P.loop; e.currentTarget.classList.toggle('on', P.loop); };
   $('#aLoop').classList.toggle('on', !!P.loop);
   const tx = $('#tipX'); if (tx) tx.onclick = () => { cfg.tipPip = false; saveCfg(); tx.parentElement.remove(); };
@@ -409,8 +411,8 @@ async function watchPage(id, t) {
   if (!v.title) API.oembed(id).then(o => { if (W?.id === id && o.title && !v.title) { Object.assign(v, o); fillInfo(); loadRelated(id); } });
   if (P.info?.desc) showDesc(P.info.desc);
   loadRelated(id);
-  fetch(`https://sponsor.ajay.app/api/skipSegments?videoID=${id}&categories=${encodeURIComponent('["sponsor","selfpromo","interaction","music_offtopic","preview"]')}`)
-    .then(r => r.ok ? r.json() : []).then(s => { if (W?.id === id) W.sb = s.map(x => x.segment); }).catch(() => {});
+  fetch(`https://sponsor.ajay.app/api/skipSegments?videoID=${id}&categories=${encodeURIComponent(JSON.stringify(Object.keys(SB)))}`)
+    .then(r => r.ok ? r.json() : []).then(s => { if (W?.id === id) W.sb = s.map(x => ({ a: x.segment[0], b: x.segment[1], c: x.category })); }).catch(() => {});
 }
 function fillInfo() {
   const v = W.v; if (!v) return;
@@ -444,6 +446,21 @@ function share() {
   const v = W?.v || {}, url = `${location.origin}${location.pathname}#/watch?v=${P.id}`;
   if (navigator.share) navigator.share({ title: v.title || 'NoPub', url }).catch(() => {});
   else navigator.clipboard?.writeText(url).then(() => toast('Link copiato'));
+}
+
+/* cosa saltare in automatico (dati SponsorBlock) */
+function sbSheet() {
+  const n = W?.sb?.length || 0;
+  const b = sheet(`<h2>Salta in automatico</h2><p class="note">${n ? `In questo video ci sono ${n} parti segnalate.` : 'Per questo video non ci sono ancora parti segnalate.'}</p>
+    <div class="set" style="margin:8px 14px">
+      <label><span><b>Salto automatico</b></span><input type="checkbox" class="sw" data-all ${cfg.sb ? 'checked' : ''}></label>
+      ${Object.entries(SB).map(([k, t]) => `<label><span>${t}</span><input type="checkbox" class="sw" data-c="${k}" ${cfg.sbCats[k] ? 'checked' : ''}></label>`).join('')}
+    </div>`);
+  b.onchange = e => {
+    if (e.target.dataset.all != null) { cfg.sb = e.target.checked; $('#aSb')?.classList.toggle('on', cfg.sb); }
+    if (e.target.dataset.c) cfg.sbCats[e.target.dataset.c] = e.target.checked;
+    saveCfg();
+  };
 }
 
 /* ---------- timer di spegnimento ---------- */
@@ -572,12 +589,11 @@ const P = {
     $('#ytp').hidden = false;
     let ready; this.ytReady = new Promise(r => ready = r);
     this.yt = new YT.Player('ytp', {
-      host: this.host || 'https://www.youtube-nocookie.com', videoId: id,
+      host: 'https://www.youtube-nocookie.com', videoId: id,
       playerVars: { playsinline: 1, rel: 0, modestbranding: 1, iv_load_policy: 3, autoplay: 1, start: Math.floor(start || 0), fs: 1, origin: location.origin, enablejsapi: 1 },
       events: {
         onStateChange: e => this.onState(e.data),
         onError: e => {
-          if ([101, 150, 152].includes(e.data) && !this.retried) { this.retried = true; this.recreate('https://www.youtube.com'); return; }
           const msg = { 2: 'Video non valido.', 5: 'Errore del player.', 100: 'Video rimosso o privato.', 101: 'YouTube non permette di vedere questo video fuori dal suo sito.', 150: 'YouTube non permette di vedere questo video fuori dal suo sito.' }[e.data] || 'Impossibile riprodurre.';
           $('#pmsg').innerHTML = `<div>${msg}<br><br><a href="https://www.youtube.com/watch?v=${this.id}" target="_blank" rel="noopener">Apri su YouTube</a></div>`;
           $('#pmsg').hidden = false;
@@ -669,7 +685,7 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => {
   if (!P.id) return;
   const t = P.time(), d = P.dur();
-  if (cfg.sb && W?.id === P.id) for (const [a, b] of W.sb) if (t >= a && t < b - 0.5) { P.seek(b); toast('Sponsor saltato'); break; }
+  if (cfg.sb && W?.id === P.id) for (const g of W.sb) if (cfg.sbCats[g.c] && t >= g.a && t < g.b - 0.5) { P.seek(g.b); toast('Saltato: ' + SB[g.c].toLowerCase()); break; }
   if (d > 0) $('#miniProg').style.width = (t / d * 100) + '%';
   if (Date.now() - P.lastSave > 4000 && t > 0) { P.lastSave = Date.now(); H.patch(P.id, { pos: Math.floor(t), dur: d > 0 ? Math.floor(d) : undefined }); }
 }, 500);
