@@ -7,5 +7,5 @@ YouTube senza pubblicità, tutto nel browser. https://layer8panic.github.io/NoPu
 - Mini player mentre navighi, SponsorBlock, timer di spegnimento, ripresa dal punto lasciato.
 - Download: formati diretti quando disponibili, altrimenti Cobalt.
 - Nessun login: cronologia video e ricerche restano nel `localStorage` del dispositivo. Il pulsante "Tieni premuto per bruciare la cronologia" (scheda Tu) le cancella.
-- Installabile su iPhone: Safari → Condividi → Aggiungi alla schermata Home.
+- Su iPhone usalo in Safari: l’icona sulla Home apre Safari (in modalità web app iOS toglie finestra e audio in background).
 - Link compatibili: `…/NoPub/?v=ID` oppure `…/NoPub/#/watch?v=ID&t=90`.
