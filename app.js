@@ -132,7 +132,7 @@ const API = {
   /* flussi diretti (per player nativo e download). YouTube spesso li blocca alle istanze pubbliche: si prova e basta. */
   async streams(id) {
     const dead = S.get('deadStreams', 0);
-    if (Date.now() - dead < 15 * 60e3) throw new Error('flussi non disponibili ora');
+    if (Date.now() - dead < 5 * 60e3) throw new Error('flussi non disponibili ora');
     const pip = piped(`/streams/${id}`, 6000).then(j => {
       const out = { src: 'piped', title: j.title, author: j.uploader, desc: j.description, hls: j.hls, related: vids(j.relatedStreams, normP), files: [] };
       for (const s of j.videoStreams || []) out.files.push({ url: s.url, kind: s.videoOnly ? 'video' : 'av', q: s.quality, fmt: s.format || s.mimeType, size: s.contentLength, mime: s.mimeType });
@@ -375,7 +375,7 @@ async function watchPage(id, t) {
   const v = W.v;
   view.innerHTML = `<div class="watch"><div class="w-main"><div id="slot"></div>
     <div class="w-info"><h1 id="wTitle">${esc(v.title || 'Caricamento…')}</h1><div class="sub" id="wSub">${esc([views(v.views), v.ago].filter(Boolean).join(' · '))}</div>
-      <a class="w-ch" id="wCh" href="${v.ch ? `#/channel?id=${v.ch}&n=${encodeURIComponent(v.author || '')}` : '#/'}">${avatar(v)}<b>${esc(v.author || '')}</b></a>
+      <a class="w-ch" id="wCh" href="${v.ch ? `#/channel?id=${v.ch}&n=${encodeURIComponent(v.author || '')}` : `#/search?q=${encodeURIComponent(v.author || '')}`}">${avatar(v)}<b>${esc(v.author || '')}</b></a>
       <div class="acts">
         <button class="act" id="aDown">${ico('down')}Scarica</button>
         <button class="act" id="aPip">${ico('pip')}Finestra</button>
@@ -415,7 +415,7 @@ async function watchPage(id, t) {
 function fillInfo() {
   const v = W.v; if (!v) return;
   $('#wTitle') && ($('#wTitle').textContent = v.title || '');
-  const ch = $('#wCh'); if (ch && v.author) { ch.querySelector('b').textContent = v.author; const a = ch.querySelector('span.ava'); if (a) a.textContent = v.author[0]; }
+  const ch = $('#wCh'); if (ch && v.author) { ch.querySelector('b').textContent = v.author; if (!v.ch) ch.href = '#/search?q=' + encodeURIComponent(v.author); const a = ch.querySelector('span.ava'); if (a) a.textContent = v.author[0]; }
   $('#miniTitle').textContent = v.title || ''; $('#miniAuthor').textContent = v.author || '';
   if (P.id === W.id) H.patch(P.id, { title: v.title, author: v.author });
   P.meta();
@@ -477,6 +477,7 @@ async function downloadSheet(id) {
   const dl = $('#dl', b); if (!dl) return;
   const opt = (url, tag, label, small, dlname) => `<a class="opt" href="${esc(url)}" ${dlname ? `download="${esc(dlname)}"` : ''} target="_blank" rel="noopener"><span class="tag">${tag}</span>${esc(label)}<small>${esc(small || '')}</small></a>`;
   let html = '';
+  if (info?.files) info.files = info.files.filter(f => !/m3u8|hls/i.test(f.url + ' ' + f.fmt)).map(f => Object.assign(f, { q: String(f.q || '').replace('LBRY', 'Odysee') }));
   if (info?.files?.length) {
     const qn = f => parseInt(f.q) || 0;
     const av = info.files.filter(f => f.kind === 'av').sort((a, b) => qn(b) - qn(a));
@@ -487,9 +488,9 @@ async function downloadSheet(id) {
     if (au.length) html += `<div class="grp">Solo audio</div>` + au.map(f => opt(f.url, fmtName(f), f.q, sizeTxt(f.size), `${name}.${ext(f)}`)).join('');
     if (vo.length) html += `<div class="grp">Solo video (senza audio)</div>` + vo.slice(0, 10).map(f => opt(f.url, fmtName(f), f.q, sizeTxt(f.size), `${name}.${ext(f)}`)).join('');
     html += `<p class="note">Su iPhone il file si apre in una nuova scheda: tocca Condividi → Salva su File o Salva video.</p>`;
-  } else {
-    html += `<p class="note">YouTube in questo momento non dà i file diretti alle istanze pubbliche. Usa Cobalt: il link è già copiato, scegli il formato lì.</p>
-      <div class="grp">Con Cobalt</div>
+  } else html += `<p class="note">YouTube in questo momento non dà i file diretti alle istanze pubbliche. Usa Cobalt: il link viene copiato, scegli il formato lì.</p>`;
+  {
+    html += `<div class="grp">Tutte le qualità con Cobalt</div>
       <button class="opt" data-cobalt="auto"><span class="tag">MP4</span>Video (fino a 4K)<small>H.264 / VP9 / AV1</small></button>
       <button class="opt" data-cobalt="audio"><span class="tag">MP3</span>Solo audio<small>anche OGG, WAV, OPUS</small></button>
       <button class="opt" data-cobalt="mute"><span class="tag">MUTE</span>Video senza audio</button>`;
