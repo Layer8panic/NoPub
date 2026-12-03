@@ -257,6 +257,7 @@ async function render() {
   if (!layer.hidden) closeSearch();
   scrollPos[lastKey] = scrollY;
   const key = location.hash;
+  if (!scrollPos[key]) scrollTo(0, 0);
   document.body.classList.toggle('watching', r.path === '/watch');
   for (const a of document.querySelectorAll('#nav a')) a.classList.toggle('on', a.dataset.r === ({ '/': 'home', '/search': 'search', '/you': 'you' }[r.path] || ''));
   if (r.path === '/watch' && r.v) { await watchPage(r.v, +r.t || 0); }
@@ -289,12 +290,13 @@ async function homePage(cat = '') {
     else {
       // home personale: ultime ricerche mescolate alle tendenze
       const qs = H.qs().slice(0, 2);
+      if (!qs.length) qs.push('video musicali italia', 'trailer ufficiale');
       const parts = await Promise.allSettled([API.trending(), ...qs.map(q => API.search(q).then(r => r.items))]);
       const lists = parts.filter(p => p.status === 'fulfilled').map(p => p.value);
       if (!lists.length) throw new Error();
       const seen = new Set(), watched = new Set(H.list().slice(0, 50).map(h => h.id));
       items = [];
-      for (let i = 0; i < 40; i++) for (const l of lists) { const v = l[i]; if (v && !seen.has(v.id) && !watched.has(v.id) && !v.short) { seen.add(v.id); items.push(v); } }
+      for (let i = 0; i < 40; i++) for (const l of lists) { const v = l[i]; if (v && !seen.has(v.id) && !watched.has(v.id) && !v.short && !(v.live && v.views < 2000)) { seen.add(v.id); items.push(v); } }
     }
     if (!hf.isConnected) return;
     hf.innerHTML = items.length ? `<div class="feed">${items.map(card).join('')}</div>` : emptyBox('search', 'Niente da mostrare. Prova a cercare qualcosa.');
@@ -399,12 +401,12 @@ async function watchPage(id, t) {
 
   setMini(false);
   const resumeAt = t || (cfg.resume && H.get(id)?.pos > 30 && H.get(id).pos < (H.get(id).dur || 1e9) - 20 ? H.get(id).pos : 0);
-  if (P.id !== id) await P.load(id, resumeAt, v);
+  if (P.id !== id) P.load(id, resumeAt, v).then(() => W?.id === id && P.info && (showDesc(P.info.desc), P.info.related?.length && loadRelated(id)));
   else if (t) P.seek(t);
   placePlayer();
 
   // dettagli mancanti
-  if (!v.title) API.oembed(id).then(o => { if (W?.id === id && o.title) { Object.assign(v, o); fillInfo(); } });
+  if (!v.title) API.oembed(id).then(o => { if (W?.id === id && o.title && !v.title) { Object.assign(v, o); fillInfo(); loadRelated(id); } });
   if (P.info?.desc) showDesc(P.info.desc);
   loadRelated(id);
   fetch(`https://sponsor.ajay.app/api/skipSegments?videoID=${id}&categories=${encodeURIComponent('["sponsor","selfpromo","interaction","music_offtopic","preview"]')}`)
@@ -413,7 +415,7 @@ async function watchPage(id, t) {
 function fillInfo() {
   const v = W.v; if (!v) return;
   $('#wTitle') && ($('#wTitle').textContent = v.title || '');
-  const ch = $('#wCh'); if (ch && v.author) ch.querySelector('b').textContent = v.author;
+  const ch = $('#wCh'); if (ch && v.author) { ch.querySelector('b').textContent = v.author; const a = ch.querySelector('span.ava'); if (a) a.textContent = v.author[0]; }
   $('#miniTitle').textContent = v.title || ''; $('#miniAuthor').textContent = v.author || '';
   if (P.id === W.id) H.patch(P.id, { title: v.title, author: v.author });
   P.meta();
@@ -426,6 +428,7 @@ function showDesc(d) {
 }
 async function loadRelated(id) {
   let rel = P.info?.related || [];
+  if (W?.id !== id) return;
   if (!rel.length) {
     const v = W.v, q = v.author || (v.title || '').split(/[|\-–(]/)[0];
     if (q) try { rel = (await API.search(q)).items; } catch {}
@@ -520,7 +523,7 @@ loadYT();
 const P = {
   id: null, mode: null, yt: null, info: null, loop: false, stopAtEnd: false, wantPlay: false, lastSave: 0,
   async load(id, start, v) {
-    this.id = id; this.info = null; this.wantPlay = true;
+    this.id = id; this.info = null; this.wantPlay = true; this.retried = false;
     box.hidden = false; $('#pmsg').hidden = true;
     $('#miniTitle').textContent = v.title || ''; $('#miniAuthor').textContent = v.author || '';
     H.add(Object.assign({ id }, v));
@@ -565,18 +568,26 @@ const P = {
     }
     let ready; this.ytReady = new Promise(r => ready = r);
     this.yt = new YT.Player('ytp', {
-      host: 'https://www.youtube-nocookie.com', videoId: id,
+      host: this.host || 'https://www.youtube-nocookie.com', videoId: id,
       playerVars: { playsinline: 1, rel: 0, modestbranding: 1, iv_load_policy: 3, autoplay: 1, start: Math.floor(start || 0), fs: 1, origin: location.origin, enablejsapi: 1 },
       events: {
         onStateChange: e => this.onState(e.data),
         onError: e => {
-          const msg = { 2: 'Video non valido.', 5: 'Errore del player.', 100: 'Video rimosso o privato.', 101: 'L’autore non consente la riproduzione fuori da YouTube.', 150: 'L’autore non consente la riproduzione fuori da YouTube.' }[e.data] || 'Impossibile riprodurre.';
+          if ([101, 150, 152].includes(e.data) && !this.retried) { this.retried = true; this.recreate('https://www.youtube.com'); return; }
+          const msg = { 2: 'Video non valido.', 5: 'Errore del player.', 100: 'Video rimosso o privato.', 101: 'YouTube non permette di vedere questo video fuori dal suo sito.', 150: 'YouTube non permette di vedere questo video fuori dal suo sito.' }[e.data] || 'Impossibile riprodurre.';
           $('#pmsg').innerHTML = `<div>${msg}<br><br><a href="https://www.youtube.com/watch?v=${this.id}" target="_blank" rel="noopener">Apri su YouTube</a></div>`;
           $('#pmsg').hidden = false;
         },
         onReady: () => { const ifr = this.yt.getIframe(); ifr.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen'); ifr.setAttribute('allowfullscreen', ''); ready(); }
       }
     });
+  },
+  recreate(host) {
+    const id = this.id, t = this.time();
+    try { this.yt.destroy(); } catch {}
+    const d = document.createElement('div'); d.id = 'ytp'; box.prepend(d);
+    this.yt = null; this.host = host;
+    this.embed(id, t).then(() => { this.host = null; });
   },
   onState(s) {
     // 0 fine, 1 play, 2 pausa
