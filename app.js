@@ -732,13 +732,13 @@ function burn() {
     c.fillStyle = ash; c.fillRect(0, line, W0, H0 - line + 10);
     // bordo bruciato incandescente
     c.globalCompositeOperation = 'lighter';
-    const n = Math.ceil(W0 / 9);
-    for (let i = 0; i < n; i++) parts.push({ x: Math.random() * W0, y: line + 20 + Math.random() * 40, vx: (Math.random() - .5) * 1.2, vy: -(2 + Math.random() * 5), s: 30 + Math.random() * 70, l: 0, m: 25 + Math.random() * 35 });
-    if (Math.random() < .7) for (let i = 0; i < 6; i++) embers.push({ x: Math.random() * W0, y: line + Math.random() * 60, vx: (Math.random() - .5) * 3, vy: -(4 + Math.random() * 7), l: 0, m: 40 + Math.random() * 40 });
+    const n = p < 1 ? Math.ceil(W0 / 16) : 0;
+    for (let i = 0; i < n; i++) parts.push({ x: Math.random() * W0, y: line + 10 + Math.random() * 40, vx: (Math.random() - .5) * 1.2, vy: -(2 + Math.random() * 4.5), s: 34 + Math.random() * 60, l: 0, m: 16 + Math.random() * 26 });
+    if (p < 1 && Math.random() < .7) for (let i = 0; i < 6; i++) embers.push({ x: Math.random() * W0, y: line + Math.random() * 60, vx: (Math.random() - .5) * 3, vy: -(4 + Math.random() * 7), l: 0, m: 40 + Math.random() * 40 });
     for (let i = parts.length - 1; i >= 0; i--) {
       const q = parts[i]; q.l++; q.x += q.vx + Math.sin((q.y + now / 4) / 40) * .8; q.y += q.vy; q.s *= .985;
       const a = 1 - q.l / q.m; if (a <= 0) { parts.splice(i, 1); continue; }
-      c.globalAlpha = a * .9; c.drawImage(sp, q.x - q.s / 2, q.y - q.s / 2, q.s, q.s * 1.4);
+      c.globalAlpha = a * .5; c.drawImage(sp, q.x - q.s / 2, q.y - q.s / 2, q.s, q.s * 1.4);
     }
     c.fillStyle = '#ffb347';
     for (let i = embers.length - 1; i >= 0; i--) {
@@ -748,7 +748,7 @@ function burn() {
     }
     c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
     if (p > .85 && !wiped) { wiped = true; wipe(); if (route().path === '/you') youPage(); }
-    if (p < 1 || parts.length) requestAnimationFrame(frame);
+    if (p < 1 || parts.length || embers.length) requestAnimationFrame(frame);
     else {
       cv.style.transition = 'opacity .6s'; cv.style.opacity = '0';
       setTimeout(() => { cv.hidden = true; cv.style.cssText = ''; toast('Cronologia e ricerche bruciate'); }, 650);
