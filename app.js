@@ -131,25 +131,21 @@ const API = {
   },
   /* flussi diretti (per player nativo e download). YouTube spesso li blocca alle istanze pubbliche: si prova e basta. */
   async streams(id) {
-    const own = (cfg.own || '').trim().replace(/\/+$/, '');
     const dead = S.get('deadStreams', 0);
-    if (!own && Date.now() - dead < 2 * 60e3) throw new Error('flussi non disponibili ora');
-    const pj = b => getJSON(`${b}/streams/${id}`, 7000);
-    const pip = Promise.any(uniq([own, S.get('pipedS'), ...PIPED]).map(b => pj(b).then(j => (S.set('pipedS', b), j)))).then(j => {
+    if (Date.now() - dead < 5 * 60e3) throw new Error('flussi non disponibili ora');
+    const pip = piped(`/streams/${id}`, 6000).then(j => {
       const out = { src: 'piped', title: j.title, author: j.uploader, desc: j.description, hls: j.hls, related: vids(j.relatedStreams, normP), files: [] };
       for (const s of j.videoStreams || []) out.files.push({ url: s.url, kind: s.videoOnly ? 'video' : 'av', q: s.quality, fmt: s.format || s.mimeType, size: s.contentLength, mime: s.mimeType });
       for (const s of j.audioStreams || []) out.files.push({ url: s.url, kind: 'audio', q: s.quality, fmt: s.format || s.mimeType, size: s.contentLength, mime: s.mimeType });
       if (!out.files.length && !out.hls) throw new Error('vuoto');
       return out;
     });
-    const ij = b => getJSON(`${b}/api/v1/videos/${id}?local=true`, 7000).then(j => ({ j }));
-    const iv = Promise.any(uniq([own, ...INV]).map(ij)).then(({ j }) => {
+    const iv = inv(`/api/v1/videos/${id}?local=true`, 6000).then(({ j }) => {
       const out = { src: 'invidious', title: j.title, author: j.author, desc: j.description, hls: j.hlsUrl, related: (j.recommendedVideos || []).map(normI).filter(Boolean), files: [] };
-      const abs = u => u && u.startsWith('/') ? (own || INV[0]) + u : u;
-      for (const s of j.formatStreams || []) out.files.push({ url: abs(s.url), kind: 'av', q: s.qualityLabel || s.resolution, fmt: s.container, mime: s.type });
+      for (const s of j.formatStreams || []) out.files.push({ url: s.url, kind: 'av', q: s.qualityLabel || s.resolution, fmt: s.container, mime: s.type });
       for (const s of j.adaptiveFormats || []) {
         const a = (s.type || '').startsWith('audio');
-        out.files.push({ url: abs(s.url), kind: a ? 'audio' : 'video', q: a ? Math.round(s.bitrate / 1000) + ' kbps' : s.qualityLabel, fmt: s.container, size: +s.clen, mime: s.type });
+        out.files.push({ url: s.url, kind: a ? 'audio' : 'video', q: a ? Math.round(s.bitrate / 1000) + ' kbps' : s.qualityLabel, fmt: s.container, size: +s.clen, mime: s.type });
       }
       if (!out.files.length) throw new Error('vuoto');
       return out;
@@ -358,7 +354,6 @@ function youPage(tab = S.get('youTab', 'v')) {
       <label><span>Riprendi da dove eri rimasto</span><input type="checkbox" class="sw" data-k="resume" ${cfg.resume ? 'checked' : ''}></label>
       <label><span>Prova il player nativo<small>Se un'istanza fornisce il flusso diretto: PiP e audio a schermo spento più affidabili</small></span><input type="checkbox" class="sw" data-k="native" ${cfg.native ? 'checked' : ''}></label>
       <div class="srow"><span>Paese delle tendenze</span><select id="reg">${['IT', 'CH', 'US', 'GB', 'DE', 'FR', 'ES'].map(c => `<option ${c === cfg.region ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
-      <div class="srow"><span>La tua istanza (facoltativa)<small>Indirizzo di un tuo Invidious o Piped, es. https://video.casamia.it. Se c'è, NoPub la usa per primo per i flussi diretti.</small><input id="own" type="url" inputmode="url" autocapitalize="off" placeholder="https://…" value="${esc(cfg.own || '')}" style="margin-top:8px;width:100%;height:38px;border-radius:8px;border:0;background:var(--bg3);color:var(--fg);padding:0 10px;font-size:16px"></span></div>
       <div class="srow"><span>Istanza in uso<small>${esc(S.get('piped', PIPED[0]).replace('https://', ''))}</small></span></div>
     </div>`;
   view.querySelector('.tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) { S.set('youTab', b.dataset.tab); youPage(b.dataset.tab); } };
@@ -368,7 +363,7 @@ function youPage(tab = S.get('youTab', 'v')) {
     if (b.dataset.rmq) { H.removeQ(b.dataset.rmq); youPage('q'); }
     if (b.dataset.q) { H.addQ(b.dataset.q); go('#/search?q=' + encodeURIComponent(b.dataset.q)); }
   };
-  yb.onchange = e => { if (e.target.id === 'own') { cfg.own = e.target.value.trim(); saveCfg(); S.del('deadStreams'); toast(cfg.own ? 'Istanza salvata' : 'Istanza rimossa'); return; } const k = e.target.dataset.k; if (k) { cfg[k] = e.target.checked; saveCfg(); } if (e.target.id === 'reg') { cfg.region = e.target.value; saveCfg(); } };
+  yb.onchange = e => { const k = e.target.dataset.k; if (k) { cfg[k] = e.target.checked; saveCfg(); } if (e.target.id === 'reg') { cfg.region = e.target.value; saveCfg(); } };
   holdToBurn($('#burn'));
 }
 
@@ -384,14 +379,13 @@ async function watchPage(id, t) {
       <div class="acts">
         <button class="act" id="aDown">${ico('down')}Scarica</button>
         <button class="act" id="aPip">${ico('pip')}Finestra</button>
-        <button class="act" id="aAudio">${ico('moon')}Solo audio</button>
         <button class="act" id="aShare">${ico('share')}Condividi</button>
         <button class="act" id="aTimer">${ico('moon')}<span>Timer</span></button>
         <button class="act ${cfg.sb ? 'on' : ''}" id="aSb">${ico('shield')}Sponsor</button>
         <button class="act" id="aLoop">${ico('loop')}Ripeti</button>
         <a class="act" href="https://www.youtube.com/watch?v=${id}" target="_blank" rel="noopener">${ico('yt')}YouTube</a>
       </div>
-      <div id="wMode"></div>
+      ${cfg.tipPip ? `<div class="tip">${ico('pip')}<div><b>Schermo spento o altre app:</b> metti il video a schermo intero e torna alla Home dell'iPhone: continua in una finestra. Se blocchi lo schermo e l'audio si ferma, premi ▶ nei controlli della schermata di blocco.</div><button id="tipX" aria-label="Chiudi suggerimento">${ico('x')}</button></div>` : ''}
       <div class="desc" id="wDesc" hidden></div>
     </div></div>
     <aside class="w-side"><h2 class="sec-title" style="margin-left:14px">Prossimi</h2><div class="list" id="rel">${'<div class="li skel"><div class="thumb"></div><div class="txt"><h3>&nbsp;</h3></div></div>'.repeat(4)}</div></aside></div>`;
@@ -402,8 +396,7 @@ async function watchPage(id, t) {
   $('#aSb').onclick = e => { cfg.sb = !cfg.sb; saveCfg(); e.currentTarget.classList.toggle('on', cfg.sb); toast(cfg.sb ? 'Salto sponsor attivo' : 'Salto sponsor disattivato'); };
   $('#aLoop').onclick = e => { P.loop = !P.loop; e.currentTarget.classList.toggle('on', P.loop); };
   $('#aLoop').classList.toggle('on', !!P.loop);
-  $('#aAudio').onclick = () => { if (P.mode !== 'native') return blockedSheet(); P.autoAudio = false; P.toAudio(!P.audio); };
-  modeInfo();
+  const tx = $('#tipX'); if (tx) tx.onclick = () => { cfg.tipPip = false; saveCfg(); tx.parentElement.remove(); };
   $('#wDesc').onclick = e => { if (!e.target.closest('a')) e.currentTarget.classList.toggle('open'); };
 
   setMini(false);
@@ -451,25 +444,6 @@ function share() {
   const v = W?.v || {}, url = `${location.origin}${location.pathname}#/watch?v=${P.id}`;
   if (navigator.share) navigator.share({ title: v.title || 'NoPub', url }).catch(() => {});
   else navigator.clipboard?.writeText(url).then(() => toast('Link copiato'));
-}
-
-/* stato del player, detto chiaro */
-function showMsg(t) { const m = $('#pmsg'); m.innerHTML = `<div><div class="spin" style="margin:0 auto 12px"></div>${t}</div>`; m.hidden = false; }
-function modeInfo() {
-  const el = $('#wMode'); if (!el || W?.id !== P.id || !P.mode) return;
-  el.innerHTML = P.mode === 'native'
-    ? `<div class="tip ok">${ico('shield')}<div><b>Player diretto, senza YouTube.</b> Tocca <b>Finestra</b> prima di uscire da Safari per tenerlo in un riquadro. Se blocchi lo schermo o cambi app passa da solo all'audio, con i comandi nella schermata di blocco.</div></div>`
-    : `<div class="tip">${ico('yt')}<div><b>Sta usando il player di YouTube</b> perché nessuna istanza ha dato il flusso diretto. YouTube blocca finestra e audio a schermo spento a chi non ha Premium: con questo player non si possono avere.</div></div>
-       <div class="acts" style="margin-top:8px"><button class="act" id="retryNative">${ico('loop')}Riprova flusso diretto</button><button class="act" id="ownInst">${ico('link')}Usa la tua istanza</button></div>`;
-  const r = $('#retryNative'); if (r) r.onclick = () => { S.del('deadStreams'); const id = P.id, t = P.time(); P.id = null; P.load(id, t, W.v); };
-  const o = $('#ownInst'); if (o) o.onclick = () => { S.set('youTab', 's'); go('#/you'); };
-}
-function blockedSheet() {
-  sheet(`<h2>Finestra e schermo spento</h2>
-    <p class="note">Questo video gira nel player di YouTube, e YouTube blocca finestra e audio in background a chi non ha Premium. Nessun sito può sbloccarli da dentro il suo player.</p>
-    <p class="note">Funzionano quando NoPub riceve il flusso diretto. Le istanze pubbliche gratuite oggi sono quasi tutte bloccate da YouTube, quindi capita di rado. Per averlo sempre serve un'istanza Invidious o Piped tutta tua, per esempio su un PC o un Raspberry di casa: l'indirizzo si mette in Tu → Impostazioni.</p>
-    <button class="opt" id="bsRetry">${ico('loop')}Riprova adesso il flusso diretto</button>`);
-  $('#bsRetry').onclick = () => { closeSheet(); S.del('deadStreams'); const id = P.id, t = P.time(); P.id = null; P.load(id, t, W.v); };
 }
 
 /* ---------- timer di spegnimento ---------- */
@@ -558,18 +532,16 @@ const P = {
     H.add(Object.assign({ id }, v));
     if (cfg.native) {
       // flusso diretto: tentativo breve, poi si passa all'embed
-      showMsg('Cerco il flusso diretto…');
-      const info = await Promise.race([API.streams(id).catch(() => null), sleep(cfg.own ? 12000 : 7000).then(() => null)]);
-      $('#pmsg').hidden = true;
+      const info = await Promise.race([API.streams(id).catch(() => null), sleep(3500).then(() => null)]);
       if (this.id !== id) return;
       if (info) {
         this.info = info;
         if (!v.title && info.title) Object.assign(W.v, { title: info.title, author: info.author }), fillInfo();
         const src = this.pickSrc(info);
-        if (src) { this.native(src, start); modeInfo(); return; }
+        if (src) return this.native(src, start);
       }
     }
-    this.embed(id, start); modeInfo();
+    this.embed(id, start);
   },
   pickSrc(info) {
     const canHls = vid.canPlayType('application/vnd.apple.mpegurl');
@@ -581,14 +553,13 @@ const P = {
     this.mode = 'native';
     if (this.yt) try { this.yt.stopVideo(); } catch {}
     (this.yt?.getIframe?.() || $('#ytp')).hidden = true; vid.hidden = false;
-    this.audio = false; box.classList.remove('audio'); aud.pause();
-    this.src = src; vid.src = src; vid.loop = false; vid.poster = thumb(this.id);
+    vid.src = src; vid.loop = false;
     vid.addEventListener('loadedmetadata', () => { if (start) vid.currentTime = start; }, { once: true });
     vid.play().catch(() => {});
     this.meta();
   },
   async embed(id, start) {
-    this.mode = 'yt'; this.audio = false; aud.pause(); box.classList.remove('audio');
+    this.mode = 'yt';
     vid.pause(); vid.removeAttribute('src'); vid.load(); vid.hidden = true;
     const YT = await loadYT();
     if (this.id !== id) return;
@@ -638,29 +609,15 @@ const P = {
     if (this.stopAtEnd) { this.stopAtEnd = false; toast('Timer: fine video'); return; }
     if (cfg.auto && W?.related?.length) go(`#/watch?v=${W.related[0].id}`);
   },
-  el() { return this.audio ? aud : vid; },
-  play() { this.wantPlay = true; if (this.mode === 'native') this.el().play().catch(() => {}); else this.yt?.playVideo?.(); },
-  pause() { this.wantPlay = false; if (this.mode === 'native') this.el().pause(); else this.yt?.pauseVideo?.(); },
-  paused() { return this.mode === 'native' ? this.el().paused : this.yt?.getPlayerState?.() !== 1; },
-  time() { return this.mode === 'native' ? this.el().currentTime : this.yt?.getCurrentTime?.() || 0; },
-  dur() { return this.mode === 'native' ? this.el().duration || 0 : this.yt?.getDuration?.() || 0; },
-  seek(t) { if (this.mode === 'native') this.el().currentTime = t; else this.yt?.seekTo?.(t, true); },
-  /* solo audio: un elemento <audio> continua a suonare a schermo spento, il video no */
-  toAudio(on) {
-    if (this.mode !== 'native' || !!this.audio === on) return;
-    const from = on ? vid : aud, to = on ? aud : vid, t = from.currentTime, playing = this.wantPlay;
-    if (on) aud.src = this.src;
-    from.pause(); this.audio = on;
-    const go = () => { try { to.currentTime = t; } catch {} if (playing) to.play().catch(() => {}); };
-    to.readyState >= 1 ? go() : to.addEventListener('loadedmetadata', go, { once: true });
-    if (on && to.readyState < 1 && playing) to.play().catch(() => {});
-    if (!on) aud.removeAttribute('src');
-    box.classList.toggle('audio', on);
-    const b = $('#aAudio'); if (b) b.classList.toggle('on', on);
-  },
+  play() { this.wantPlay = true; if (this.mode === 'native') vid.play().catch(() => {}); else this.yt?.playVideo?.(); },
+  pause() { this.wantPlay = false; if (this.mode === 'native') vid.pause(); else this.yt?.pauseVideo?.(); },
+  paused() { return this.mode === 'native' ? vid.paused : this.yt?.getPlayerState?.() !== 1; },
+  time() { return this.mode === 'native' ? vid.currentTime : this.yt?.getCurrentTime?.() || 0; },
+  dur() { return this.mode === 'native' ? vid.duration || 0 : this.yt?.getDuration?.() || 0; },
+  seek(t) { if (this.mode === 'native') vid.currentTime = t; else this.yt?.seekTo?.(t, true); },
   stop() {
     this.pause(); if (this.yt) try { this.yt.stopVideo(); } catch {}
-    vid.removeAttribute('src'); vid.load(); aud.pause(); aud.removeAttribute('src'); this.audio = false;
+    vid.removeAttribute('src'); vid.load();
     this.id = null; box.hidden = true; setMini(true);
     if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
   },
@@ -673,7 +630,12 @@ const P = {
         return;
       } catch {}
     }
-    blockedSheet();
+    sheet(`<h2>Guardare in una finestra</h2>
+      <p class="note">Con il player di YouTube la finestra la apre l'iPhone:</p>
+      <div class="opt">${ico('play')}1. Avvia il video</div>
+      <div class="opt">${ico('pip')}2. Tocca l'icona schermo intero nel player</div>
+      <div class="opt">${ico('home')}3. Torna alla Home o apri un'altra app: il video resta in una finestra</div>
+      <p class="note">Su Mac e PC: tasto destro due volte sul video → Picture in Picture. Con il player nativo (quando disponibile) basta il pulsante Finestra.</p>`);
   },
   meta() {
     if (!('mediaSession' in navigator) || this.mode !== 'native') return;
@@ -690,21 +652,17 @@ const P = {
 };
 
 /* audio a schermo spento (player nativo): se iOS mette in pausa mentre la pagina è nascosta, riparte */
-const aud = $('#aud');
-for (const m of [vid, aud]) {
-  m.addEventListener('pause', () => P.syncBtn());
-  m.addEventListener('play', () => { P.wantPlay = true; P.syncBtn(); });
-  m.addEventListener('ended', () => P.ended());
-}
-// sblocca l'elemento audio al primo tocco: iOS poi lo lascia partire anche a pagina nascosta
-const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
-addEventListener('pointerdown', () => { if (aud.dataset.ok) return; aud.dataset.ok = 1; if (!aud.src) { aud.src = SILENT; aud.play().then(() => aud.pause()).catch(() => {}).finally(() => { if (!P.audio) aud.removeAttribute('src'); }); } }, { capture: true });
+vid.addEventListener('pause', () => {
+  P.syncBtn();
+  if (document.hidden && P.wantPlay && !vid.ended) setTimeout(() => vid.play().catch(() => {}), 50);
+});
+vid.addEventListener('play', () => P.syncBtn());
+vid.addEventListener('ended', () => P.ended());
 vid.addEventListener('error', () => { if (P.mode === 'native' && P.id) { toast('Flusso diretto non riuscito, passo al player YouTube'); P.embed(P.id, vid.currentTime || 0); } });
 document.addEventListener('visibilitychange', () => {
-  if (P.mode !== 'native') return;
-  const pip = document.pictureInPictureElement || vid.webkitPresentationMode === 'picture-in-picture';
-  if (document.hidden && P.wantPlay && !pip && !P.audio) { P.autoAudio = true; P.toAudio(true); }
-  else if (!document.hidden && P.autoAudio) { P.autoAudio = false; P.toAudio(false); }
+  if (document.hidden && P.mode === 'native' && P.wantPlay && !document.pictureInPictureElement && vid.webkitPresentationMode !== 'picture-in-picture') {
+    try { if (vid.webkitSupportsPresentationMode?.('picture-in-picture')) vid.webkitSetPresentationMode('picture-in-picture'); } catch {}
+  }
 });
 
 /* ciclo: salva posizione, SponsorBlock, barra mini */

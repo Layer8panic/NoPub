@@ -6,6 +6,8 @@
 <title>NoPub</title>
 <meta name="description" content="NoPub: guarda YouTube senza pubblicità, con cronologia locale, audio in background e Picture-in-Picture.">
 <meta name="theme-color" content="#0f0f0f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="NoPub">
 <link rel="manifest" href="./manifest.webmanifest">
@@ -13,7 +15,7 @@
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://i.ytimg.com">
 <link rel="preconnect" href="https://www.youtube-nocookie.com">
-<link rel="stylesheet" href="./style.css?v=8">
+<link rel="stylesheet" href="./style.css?v=7">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -71,7 +73,6 @@
 <!-- Il player non viene mai spostato nel DOM: cambia solo posizione (pagina / mini) -->
 <div id="pbox" hidden>
   <div id="ytp"></div>
-  <audio id="aud" preload="auto" hidden></audio>
   <video id="vid" playsinline webkit-playsinline controls preload="auto" autopictureinpicture hidden></video>
   <div id="pmsg" hidden></div>
 </div>
@@ -86,6 +87,6 @@
 <div id="toast" role="status" aria-live="polite"></div>
 <canvas id="fire" hidden></canvas>
 
-<script src="./app.js?v=8"></script>
+<script src="./app.js?v=7"></script>
 </body>
 </html>

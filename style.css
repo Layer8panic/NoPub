@@ -225,7 +225,3 @@ select{background:var(--bg3);color:var(--fg);border:0;border-radius:8px;padding:
 }
 @media (max-width:999px){ body.watching #top{display:none} }
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
-
-.tip.ok{background:#0f2a1c;color:#bff0d2}
-#pbox.audio video{opacity:.35}
-#pbox.audio::after{content:"Solo audio";position:absolute;left:12px;top:10px;padding:3px 8px;border-radius:6px;background:rgba(0,0,0,.7);font-size:12px;font-weight:600;pointer-events:none}
