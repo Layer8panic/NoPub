@@ -296,7 +296,7 @@ async function homePage(cat = '') {
       if (!lists.length) throw new Error();
       const seen = new Set(), watched = new Set(H.list().slice(0, 50).map(h => h.id));
       items = [];
-      for (let i = 0; i < 40; i++) for (const l of lists) { const v = l[i]; if (v && !seen.has(v.id) && !watched.has(v.id) && !v.short && !(v.live && v.views < 2000)) { seen.add(v.id); items.push(v); } }
+      for (let i = 0; i < 40; i++) for (const l of lists) { const v = l[i]; if (v && !seen.has(v.id) && !watched.has(v.id) && !v.short && !(v.live && !(v.views > 50000))) { seen.add(v.id); items.push(v); } }
     }
     if (!hf.isConnected) return;
     hf.innerHTML = items.length ? `<div class="feed">${items.map(card).join('')}</div>` : emptyBox('search', 'Niente da mostrare. Prova a cercare qualcosa.');
