@@ -552,7 +552,7 @@ const P = {
   native(src, start) {
     this.mode = 'native';
     if (this.yt) try { this.yt.stopVideo(); } catch {}
-    if (this.yt?.getIframe) this.yt.getIframe().hidden = true; vid.hidden = false;
+    (this.yt?.getIframe?.() || $('#ytp')).hidden = true; vid.hidden = false;
     vid.src = src; vid.loop = false;
     vid.addEventListener('loadedmetadata', () => { if (start) vid.currentTime = start; }, { once: true });
     vid.play().catch(() => {});
@@ -569,6 +569,7 @@ const P = {
       this.yt.loadVideoById({ videoId: id, startSeconds: start || 0 });
       return;
     }
+    $('#ytp').hidden = false;
     let ready; this.ytReady = new Promise(r => ready = r);
     this.yt = new YT.Player('ytp', {
       host: this.host || 'https://www.youtube-nocookie.com', videoId: id,
