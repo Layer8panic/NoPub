@@ -526,6 +526,8 @@ const P = {
   async load(id, start, v) {
     this.id = id; this.info = null; this.wantPlay = true; this.retried = false;
     box.hidden = false; $('#pmsg').hidden = true;
+    try { this.yt?.stopVideo?.(); } catch {}
+    vid.pause();
     $('#miniTitle').textContent = v.title || ''; $('#miniAuthor').textContent = v.author || '';
     H.add(Object.assign({ id }, v));
     if (cfg.native) {
