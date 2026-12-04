@@ -270,6 +270,7 @@ let lastKey = '';
 
 async function render() {
   const r = route();
+  if (r.path === '/watch' && r.v) { openSkipcut(r.v); return; }
   closeSheet();
   if (!layer.hidden) closeSearch();
   scrollPos[lastKey] = scrollY;
@@ -291,6 +292,15 @@ async function render() {
 window.addEventListener('hashchange', render);
 
 /* player di SkipCut: il video si apre su skipcut.com; tornando indietro si ritrova NoPub */
+
+// i video si guardano nel player di SkipCut; Indietro riporta a NoPub
+function openSkipcut(id) {
+  const v = cache.get(id) || H.get(id) || { id };
+  H.add(Object.assign({ id }, v));
+  if (P.id) P.stop();
+  history.replaceState(null, '', location.pathname + (lastKey && !lastKey.startsWith('#/watch') ? lastKey : '#/'));
+  location.assign(`https://skipcut.com/?v=${id}&autoplay=1`);
+}
 
 /* ---------- pagine ---------- */
 const CATS = [['Tutti', ''], ['Musica', 'musica italiana'], ['Gaming', 'gaming ita'], ['Notizie', 'notizie oggi'], ['Calcio', 'calcio highlights'],
