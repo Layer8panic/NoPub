@@ -638,6 +638,29 @@ function loadYT() {
   return ytApi;
 }
 
+/* shaka-player (Google, open source): riproduce DASH con MediaSource, su iPhone con ManagedMediaSource */
+let shakaP;
+function loadShaka() {
+  return shakaP ||= new Promise(r => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/shaka-player@4.12/dist/shaka-player.compiled.js';
+    s.onload = () => { try { shaka.polyfill.installAll(); r(shaka.Player.isBrowserSupported() ? shaka : null); } catch { r(null); } };
+    s.onerror = () => { shakaP = null; r(null); };
+    document.head.append(s);
+  });
+}
+const xa = u => String(u).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+function buildMpd(j) {
+  const ok = x => x.url && x.initEnd > 0 && x.indexEnd > 0 && /mp4/.test(x.mimeType || '');
+  const vs = (j.videoStreams || []).filter(x => x.videoOnly && ok(x) && /^avc1/.test(x.codec || ''));
+  const as = (j.audioStreams || []).filter(x => ok(x) && (!x.audioTrackType || /ORIGINAL/i.test(x.audioTrackType)));
+  if (!vs.length || !as.length || !(j.duration > 0)) return null;
+  const rep = (x, i, t) => `<Representation id="${t}${i}" codecs="${xa(x.codec)}" bandwidth="${x.bitrate || 100000}"${t === 'v' ? ` width="${x.width || 0}" height="${x.height || 0}" frameRate="${x.fps || 30}"` : ''}><BaseURL>${xa(x.url)}</BaseURL><SegmentBase indexRange="${x.indexStart}-${x.indexEnd}"><Initialization range="${x.initStart}-${x.initEnd}"/></SegmentBase></Representation>`;
+  return `<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" profiles="urn:mpeg:dash:profile:full:2011" minBufferTime="PT1.5S" type="static" mediaPresentationDuration="PT${j.duration}S"><Period>`
+    + `<AdaptationSet mimeType="audio/mp4" contentType="audio" subsegmentAlignment="true">${as.map((x, i) => rep(x, i, 'a')).join('')}</AdaptationSet>`
+    + `<AdaptationSet mimeType="video/mp4" contentType="video" subsegmentAlignment="true">${vs.map((x, i) => rep(x, i, 'v')).join('')}</AdaptationSet></Period></MPD>`;
+}
+
 const P = {
   id: null, mode: null, yt: null, info: null, loop: false, stopAtEnd: false, wantPlay: false, lastSave: 0,
   async load(id, start, v) {
@@ -649,41 +672,39 @@ const P = {
     H.add(Object.assign({ id }, v));
     if (this.yt) try { this.yt.getIframe().hidden = true; } catch {}
     vid.hidden = true; spinMsg();
-    // Tutte le fonti senza pubblicità in parallelo: vince il primo file che l'iPhone riesce davvero ad aprire.
-    const canHls = !!vid.canPlayType('application/vnd.apple.mpegurl');
-    const apis = uniq([...PFRONT.map(x => x[1]), ...PIPED]);
-    const win = await new Promise(res => {
-      let done = false, exp = v.dur > 0 ? v.dur : 0; const probes = [], held = [];
-      const end = u => { if (done) return; done = true; probes.forEach(p => { p.removeAttribute('src'); p.load(); }); res(u); };
-      // si accetta solo un file con la durata giusta (alcuni server mandano video sbagliati)
-      const check = (u, d) => { if (!exp) return held.push([u, d]); if (Math.abs(d - exp) <= 3) end(u); };
-      const tryU = u => {
-        if (done || !u) return;
-        const p = document.createElement('video'); p.muted = true; p.playsInline = true; p.preload = 'metadata'; probes.push(p);
-        p.onloadedmetadata = () => check(u, p.duration); p.src = u; p.load();
-      };
-      setTimeout(() => end(null), 10000);
-      INV.slice(0, 10).forEach(b => tryU(`${b}/latest_version?id=${id}&itag=18&local=true`));
-      apis.forEach(api => getJSON(`${api}/streams/${id}`, 8000).then(j => {
-        if (this.id !== id) return end(null);
-        if (!exp && j.duration > 0) { exp = j.duration; held.splice(0).forEach(([u, d]) => check(u, d)); }
-        if (!this.info) {
-          this.info = API.fromPiped(j);
-          const f = PFRONT.find(x => x[1] === api); if (f) this.front = f[0];
-          if (!v.title && j.title) { Object.assign(W.v, { title: j.title, author: j.uploader }); fillInfo(); }
-        }
-        if (canHls) tryU(j.hls);
-        (j.videoStreams || []).filter(x => !x.videoOnly).forEach(x => tryU(x.url));
-      }).catch(() => {}));
-    });
+    // Dati del video dai server Piped (il primo che risponde)
+    const apis = uniq([S.get('pipedS'), ...PFRONT.map(x => x[1]), ...PIPED]);
+    const got = await Promise.any(apis.map(api => getJSON(`${api}/streams/${id}`, 9000).then(j => {
+      if (!(j.videoStreams || []).length) throw 0; return { api, j };
+    }))).catch(() => null);
     if (this.id !== id) return;
+    if (got) {
+      S.set('pipedS', got.api);
+      const f = PFRONT.find(x => x[1] === got.api); if (f) this.front = f[0];
+      this.info = API.fromPiped(got.j);
+      if (!v.title && got.j.title) { Object.assign(W.v, { title: got.j.title, author: got.j.uploader }); fillInfo(); }
+      // video e audio separati uniti nel player del telefono: niente pubblicità, funziona anche su iPhone
+      if (await this.dash(got.j, start).catch(() => false)) { $('#pmsg').hidden = true; return; }
+      if (this.id !== id) return;
+    }
     $('#pmsg').hidden = true;
-    if (win) return this.native(win, start);
-    // ultima strada: il player di Piped
     this.front = this.front || S.get('pfront') || PFRONT[0][0];
     this.piped(id, start);
   },
+  async dash(j, start) {
+    const mpd = buildMpd(j); if (!mpd) return false;
+    const sk = await loadShaka(); if (!sk) return false;
+    if (!this.sp) { this.sp = new sk.Player(); await this.sp.attach(vid); this.sp.configure({ streaming: { bufferingGoal: 30, rebufferingGoal: 2 }, abr: { enabled: true } }); }
+    if ($('#pif')) { $('#pif').hidden = true; $('#pif').src = 'about:blank'; }
+    this.mode = 'native'; vid.hidden = false; vid.disableRemotePlayback = true;
+    const url = URL.createObjectURL(new Blob([mpd], { type: 'application/dash+xml' }));
+    await this.sp.load(url, start || 0, 'application/dash+xml');
+    vid.play().catch(() => {});
+    this.meta();
+    return true;
+  },
   piped(id, start) {
+    this.sp?.unload().catch(() => {});
     this.mode = 'piped';
     vid.pause(); vid.removeAttribute('src'); vid.hidden = true;
     let f = $('#pif');
@@ -733,6 +754,7 @@ const P = {
     this.pause(); if (this.yt) try { this.yt.stopVideo(); } catch {}
     vid.removeAttribute('src'); vid.load();
     if ($('#pif')) $('#pif').src = 'about:blank';
+    this.sp?.unload().catch(() => {});
     this.id = null; box.hidden = true; setMini(true);
     if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
   },
