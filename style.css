@@ -161,7 +161,8 @@ body.mini #pbox iframe,body.mini #pbox video{pointer-events:none}
 .sw:checked::after{transform:translateX(18px)}
 select{background:var(--bg3);color:var(--fg);border:0;border-radius:8px;padding:6px 8px;font:inherit}
 .dayhdr{font-size:15px;font-weight:600;margin:18px 14px 10px}
-.tabs{display:flex;gap:8px;padding:6px 14px 4px}
+.tabs{display:flex;gap:8px;padding:6px 14px 4px;overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
 
 /* bottone reset: discreto, tieni premuto */
 .burn{display:flex;align-items:center;gap:8px;margin:36px auto 10px;padding:8px 14px;border-radius:18px;color:var(--fg3);font-size:13px;position:relative;overflow:hidden;
