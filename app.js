@@ -270,7 +270,6 @@ let lastKey = '';
 
 async function render() {
   const r = route();
-  if (r.path === '/watch' && r.v) { openSkipcut(r.v); return; }
   closeSheet();
   if (!layer.hidden) closeSearch();
   scrollPos[lastKey] = scrollY;
@@ -294,11 +293,11 @@ window.addEventListener('hashchange', render);
 /* player di SkipCut: il video si apre su skipcut.com; tornando indietro si ritrova NoPub */
 
 // i video si guardano nel player di SkipCut; Indietro riporta a NoPub
-function openSkipcut(id) {
+function openSkipcut(id, keep) {
   const v = cache.get(id) || H.get(id) || { id };
   H.add(Object.assign({ id }, v));
   if (P.id) P.stop();
-  history.replaceState(null, '', location.pathname + (lastKey && !lastKey.startsWith('#/watch') ? lastKey : '#/'));
+  if (!keep) history.replaceState(null, '', location.pathname + (lastKey && !lastKey.startsWith('#/watch') ? lastKey : '#/'));
   location.assign(`https://skipcut.com/?v=${id}&autoplay=1`);
 }
 
@@ -406,6 +405,7 @@ async function watchPage(id, t) {
     <div class="w-info"><h1 id="wTitle">${esc(v.title || 'Caricamento…')}</h1><div class="sub" id="wSub">${esc([views(v.views), v.ago].filter(Boolean).join(' · '))}</div>
       <a class="w-ch" id="wCh" href="${v.ch ? `#/channel?id=${v.ch}&n=${encodeURIComponent(v.author || '')}` : `#/search?q=${encodeURIComponent(v.author || '')}`}">${avatar(v)}<b>${esc(v.author || '')}</b></a>
       <div class="acts">
+        <button class="act on" id="aSk">${ico('play')}SkipCut</button>
         <button class="act" id="aTr">${ico('doc')}Trascrizione</button>
         <button class="act" id="aDown">${ico('down')}Scarica</button>
         <button class="act" id="aPip">${ico('pip')}Finestra</button>
@@ -425,6 +425,7 @@ async function watchPage(id, t) {
   $('#aSb').onclick = sbSheet;
   $('#aLoop').onclick = e => { P.loop = !P.loop; e.currentTarget.classList.toggle('on', P.loop); };
   $('#aLoop').classList.toggle('on', !!P.loop);
+  $('#aSk').onclick = () => openSkipcut(id, true);
   $('#aTr').onclick = () => transcriptSheet(id);
   $('#wDesc').onclick = e => { if (!e.target.closest('a')) e.currentTarget.classList.toggle('open'); };
 
@@ -696,6 +697,15 @@ const P = {
       // video e audio separati uniti nel player del telefono: niente pubblicità, funziona anche su iPhone
       if (await this.dash(got.j, start).catch(() => false)) { $('#pmsg').hidden = true; return; }
       if (this.id !== id) return;
+    }
+    if (!got) {
+      this.mode = null;
+      const m = $('#pmsg');
+      m.innerHTML = `<div class="blk" style="background-image:url(https://i.ytimg.com/vi/${id}/hqdefault.jpg)"><div><button class="act on" id="pSk">${ico('play')}Guarda con SkipCut</button><button class="blk-yt" id="pRe">Riprova qui</button></div></div>`;
+      m.hidden = false;
+      $('#pSk').onclick = () => openSkipcut(id, true);
+      $('#pRe').onclick = () => { this.id = null; this.load(id, start, W?.v || { id }); };
+      return;
     }
     $('#pmsg').hidden = true;
     this.front = this.front || S.get('pfront') || PFRONT[0][0];
