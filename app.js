@@ -653,17 +653,20 @@ const P = {
     const canHls = !!vid.canPlayType('application/vnd.apple.mpegurl');
     const apis = uniq([...PFRONT.map(x => x[1]), ...PIPED]);
     const win = await new Promise(res => {
-      let done = false; const probes = [];
+      let done = false, exp = v.dur > 0 ? v.dur : 0; const probes = [], held = [];
       const end = u => { if (done) return; done = true; probes.forEach(p => { p.removeAttribute('src'); p.load(); }); res(u); };
+      // si accetta solo un file con la durata giusta (alcuni server mandano video sbagliati)
+      const check = (u, d) => { if (!exp) return held.push([u, d]); if (Math.abs(d - exp) <= 3) end(u); };
       const tryU = u => {
         if (done || !u) return;
         const p = document.createElement('video'); p.muted = true; p.playsInline = true; p.preload = 'metadata'; probes.push(p);
-        p.onloadedmetadata = () => end(u); p.src = u; p.load();
+        p.onloadedmetadata = () => check(u, p.duration); p.src = u; p.load();
       };
       setTimeout(() => end(null), 10000);
       INV.slice(0, 10).forEach(b => tryU(`${b}/latest_version?id=${id}&itag=18&local=true`));
       apis.forEach(api => getJSON(`${api}/streams/${id}`, 8000).then(j => {
         if (this.id !== id) return end(null);
+        if (!exp && j.duration > 0) { exp = j.duration; held.splice(0).forEach(([u, d]) => check(u, d)); }
         if (!this.info) {
           this.info = API.fromPiped(j);
           const f = PFRONT.find(x => x[1] === api); if (f) this.front = f[0];
