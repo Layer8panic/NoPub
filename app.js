@@ -11,7 +11,8 @@ const S = {
   set(k, v) { try { localStorage.setItem('np_' + k, JSON.stringify(v)); } catch {} },
   del(k) { try { localStorage.removeItem('np_' + k); } catch {} }
 };
-const cfg = Object.assign({ sb: true, auto: true, resume: true, region: 'IT', native: true, noYT: true, player: 'skipcut' }, S.get('cfg', {}));
+const cfg = Object.assign({ sb: true, auto: true, resume: true, region: 'IT', native: true, noYT: false }, S.get('cfg', {}));
+if (!cfg.v3) { cfg.noYT = false; delete cfg.player; cfg.v3 = 1; S.set('cfg', cfg); }
 const saveCfg = () => S.set('cfg', cfg);
 const SB = { sponsor: 'Sponsor', intro: 'Intro e sigle', outro: 'Finali e titoli di coda', selfpromo: 'Autopromozione', interaction: 'Richieste di iscrizione e like', preview: 'Anteprime e riassunti', music_offtopic: 'Parti senza musica nei video musicali', filler: 'Divagazioni e battute fuori tema' };
 cfg.sbCats = Object.assign({ sponsor: true, intro: true, outro: true, selfpromo: true, interaction: true, preview: true, music_offtopic: true, filler: false }, cfg.sbCats || {});
@@ -267,7 +268,6 @@ async function render() {
   if (!scrollPos[key]) scrollTo(0, 0);
   document.body.classList.toggle('watching', r.path === '/watch');
   for (const a of document.querySelectorAll('#nav a')) a.classList.toggle('on', a.dataset.r === ({ '/': 'home', '/search': 'search', '/you': 'you' }[r.path] || ''));
-  if (r.path === '/watch' && r.v && cfg.player === 'skipcut') { openSkipcut(r.v); return; }
   if (r.path === '/watch' && r.v) { await watchPage(r.v, +r.t || 0); }
   else {
     setMini(true);
@@ -282,13 +282,6 @@ async function render() {
 window.addEventListener('hashchange', render);
 
 /* player di SkipCut: il video si apre su skipcut.com; tornando indietro si ritrova NoPub */
-function openSkipcut(id) {
-  const v = cache.get(id) || H.get(id) || { id };
-  H.add(Object.assign({ id }, v));
-  if (P.id) P.stop();
-  history.replaceState(null, '', location.pathname + (lastKey && !lastKey.startsWith('#/watch') ? lastKey : '#/'));
-  location.assign(`https://skipcut.com/?v=${id}&autoplay=1`);
-}
 
 /* ---------- pagine ---------- */
 const CATS = [['Tutti', ''], ['Musica', 'musica italiana'], ['Gaming', 'gaming ita'], ['Notizie', 'notizie oggi'], ['Calcio', 'calcio highlights'],
@@ -370,7 +363,6 @@ function youPage(tab = S.get('youTab', 'v')) {
       <label><span>Salto automatico (SponsorBlock)<small>Salta sponsor, intro, finali, autopromozioni e richieste di iscrizione. Le singole voci si scelgono dal pulsante Salta sotto il video.</small></span><input type="checkbox" class="sw" data-k="sb" ${cfg.sb ? 'checked' : ''}></label>
       <label><span>Riproduzione automatica<small>A fine video parte il prossimo</small></span><input type="checkbox" class="sw" data-k="auto" ${cfg.auto ? 'checked' : ''}></label>
       <label><span>Riprendi da dove eri rimasto</span><input type="checkbox" class="sw" data-k="resume" ${cfg.resume ? 'checked' : ''}></label>
-      <div class="srow"><span>Player<small>SkipCut apre il video su skipcut.com. NoPub usa il player interno con trascrizione e salvataggio per la lezione.</small></span><select id="plr"><option value="skipcut" ${cfg.player === 'skipcut' ? 'selected' : ''}>SkipCut</option><option value="nopub" ${cfg.player === 'nopub' ? 'selected' : ''}>NoPub</option></select></div>
       <label><span>Mai il player di YouTube<small>Il player di YouTube può mostrare pubblicità. Attivo: se il file diretto non arriva, NoPub chiede di riprovare invece di usarlo.</small></span><input type="checkbox" class="sw" data-k="noYT" ${cfg.noYT ? 'checked' : ''}></label>
       <label><span>Prova il player nativo<small>Se un'istanza fornisce il flusso diretto: PiP e audio a schermo spento più affidabili</small></span><input type="checkbox" class="sw" data-k="native" ${cfg.native ? 'checked' : ''}></label>
       <div class="srow"><span>Paese delle tendenze</span><select id="reg">${['IT', 'CH', 'US', 'GB', 'DE', 'FR', 'ES'].map(c => `<option ${c === cfg.region ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
@@ -384,7 +376,7 @@ function youPage(tab = S.get('youTab', 'v')) {
     if (b.dataset.rmq) { H.removeQ(b.dataset.rmq); youPage('q'); }
     if (b.dataset.q) { H.addQ(b.dataset.q); go('#/search?q=' + encodeURIComponent(b.dataset.q)); }
   };
-  yb.onchange = e => { if (e.target.id === 'plr') { cfg.player = e.target.value; saveCfg(); return; } const k = e.target.dataset.k; if (k) { cfg[k] = e.target.checked; saveCfg(); } if (e.target.id === 'reg') { cfg.region = e.target.value; saveCfg(); } };
+  yb.onchange = e => { const k = e.target.dataset.k; if (k) { cfg[k] = e.target.checked; saveCfg(); } if (e.target.id === 'reg') { cfg.region = e.target.value; saveCfg(); } };
   holdToBurn($('#burn'));
 }
 
@@ -699,24 +691,19 @@ const P = {
     const saved = await Saved.get(id);
     if (this.id !== id) return;
     if (saved) { $('#pmsg').hidden = true; return this.native(saved, start); }
-    // 2. file diretto: tutte le istanze, fino a tre giri
-    let info = null;
-    for (let round = 0; round < 3 && !info; round++) {
-      if (round) { S.del('deadStreams'); await sleep(1500); }
-      info = await Promise.race([API.streams(id).catch(() => null), sleep(8000).then(() => null)]);
-      if (this.id !== id) return;
-      if (info && !info.files.length) { this.info = info; info = null; }
-    }
-    if (info) {
-      this.info = info;
-      if (!v.title && info.title) Object.assign(W.v, { title: info.title, author: info.author }), fillInfo();
-      const src = this.pickSrc(info);
-      if (src) { $('#pmsg').hidden = true; return this.native(src, start); }
-    }
-    // 3. il player di YouTube porta pubblicità: si usa solo se scelto
+    // 2. file diretto se arriva entro 4 secondi (niente pubblicità, audio in background, PiP)
+    const direct = API.streams(id).catch(() => null);
+    let info = await Promise.race([direct, sleep(4000).then(() => null)]);
+    if (this.id !== id) return;
+    const src = info?.files?.length ? this.pickSrc(info) : null;
+    if (info) this.info = info;
+    if (src) { $('#pmsg').hidden = true; return this.native(src, start); }
+    // 3. altrimenti il player incorporato, come SkipCut, con SponsorBlock
     if (cfg.noYT) return this.blocked(id, start);
     $('#pmsg').hidden = true;
     this.embed(id, start);
+    direct.then(i => { if (this.id === id && i) { this.info = this.info || i; } });
+    return direct;
   },
   blocked(id, start) {
     this.mode = null;

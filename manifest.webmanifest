@@ -4,7 +4,7 @@
   "description": "YouTube senza pubblicità, con cronologia locale.",
   "start_url": "./",
   "scope": "./",
-  "display": "standalone",
+  "display": "browser",
   "background_color": "#0f0f0f",
   "theme_color": "#0f0f0f",
   "orientation": "any",
