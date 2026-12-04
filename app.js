@@ -465,6 +465,18 @@ function parseVTT(str) {
   }
   return out;
 }
+function parseTTML(str) {
+  const doc = new DOMParser().parseFromString(str, 'text/xml'), out = [];
+  const sec = v => { if (!v) return 0; if (/s$/.test(v)) return parseFloat(v); if (/ms$/.test(v)) return parseFloat(v) / 1000; const p = v.split(':').map(parseFloat); return p.reduce((a, x) => a * 60 + x, 0); };
+  for (const p of doc.getElementsByTagName('p')) {
+    const begin = p.getAttribute('begin') ?? (p.getAttribute('t') != null ? (+p.getAttribute('t') / 1000) + 's' : null);
+    const tx = (p.innerHTML.replace(/<br\s*\/?>/g, ' ').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ')).trim();
+    const prev = out.at(-1)?.text || '';
+    if (tx && tx !== prev) out.push({ t: sec(begin), text: tx });
+  }
+  return out;
+}
+const parseSubs = str => /^\s*WEBVTT/.test(str) ? parseVTT(str) : /^\s*</.test(str) ? parseTTML(str) : parseVTT(str);
 const mmss = t => { t = Math.floor(t); const h = t / 3600 | 0, m = (t % 3600) / 60 | 0, x = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
 async function transcriptSheet(id) {
   const b = sheet(`<h2>Trascrizione</h2><p class="note">${esc(W?.v?.title || '')}</p><div id="trb"><div class="spin"></div></div>`);
@@ -483,7 +495,8 @@ async function transcriptSheet(id) {
   const load = async sub => {
     box.innerHTML = '<div class="spin"></div>';
     let cues = [];
-    try { const r = await fetch(sub.url); cues = parseVTT(await r.text()); } catch {}
+    try { const r = await fetch(sub.url); cues = parseSubs(await r.text()); } catch {}
+    if (!cues.length && /fmt=ttml/.test(sub.url)) try { const r = await fetch(sub.url.replace('fmt=ttml', 'fmt=vtt')); cues = parseSubs(await r.text()); } catch {}
     const name = (W?.v?.title || id).replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 80) || id;
     const txtT = cues.map(c => `[${mmss(c.t)}] ${c.text}`).join('\n'), txt = cues.map(c => c.text).join(' ');
     const dl = (data, suffix) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: 'text/plain;charset=utf-8' })); a.download = `${name}${suffix}.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
