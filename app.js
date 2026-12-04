@@ -470,7 +470,7 @@ function parseTTML(str) {
   const sec = v => { if (!v) return 0; if (/s$/.test(v)) return parseFloat(v); if (/ms$/.test(v)) return parseFloat(v) / 1000; const p = v.split(':').map(parseFloat); return p.reduce((a, x) => a * 60 + x, 0); };
   for (const p of doc.getElementsByTagName('p')) {
     const begin = p.getAttribute('begin') ?? (p.getAttribute('t') != null ? (+p.getAttribute('t') / 1000) + 's' : null);
-    const tx = (p.innerHTML.replace(/<br\s*\/?>/g, ' ').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ')).trim();
+    const tx = (p.innerHTML.replace(/<br[^>]*>/g, ' ').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ')).trim();
     const prev = out.at(-1)?.text || '';
     if (tx && tx !== prev) out.push({ t: sec(begin), text: tx });
   }
