@@ -1,7 +1,7 @@
 // Cache della sola app (i video e le API passano sempre dalla rete)
-const V = 'nopub-v12', SHELL = ['./', './index.html', './style.css?v=12', './app.js?v=12', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png'];
+const V = 'nopub-v13', SHELL = ['./', './index.html', './style.css?v=13', './app.js?v=13', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL))); self.skipWaiting(); });
-self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== V).map(x => caches.delete(x))))); self.clients.claim(); });
+self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== V && x.startsWith('nopub-v')).map(x => caches.delete(x))))); self.clients.claim(); });
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;

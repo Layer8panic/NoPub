@@ -11,7 +11,7 @@ const S = {
   set(k, v) { try { localStorage.setItem('np_' + k, JSON.stringify(v)); } catch {} },
   del(k) { try { localStorage.removeItem('np_' + k); } catch {} }
 };
-const cfg = Object.assign({ sb: true, auto: true, resume: true, region: 'IT', native: true, tipPip: true }, S.get('cfg', {}));
+const cfg = Object.assign({ sb: true, auto: true, resume: true, region: 'IT', native: true, noYT: true }, S.get('cfg', {}));
 const saveCfg = () => S.set('cfg', cfg);
 const SB = { sponsor: 'Sponsor', intro: 'Intro e sigle', outro: 'Finali e titoli di coda', selfpromo: 'Autopromozione', interaction: 'Richieste di iscrizione e like', preview: 'Anteprime e riassunti', music_offtopic: 'Parti senza musica nei video musicali', filler: 'Divagazioni e battute fuori tema' };
 cfg.sbCats = Object.assign({ sponsor: true, intro: true, outro: true, selfpromo: true, interaction: true, preview: true, music_offtopic: true, filler: false }, cfg.sbCats || {});
@@ -55,8 +55,10 @@ function ago(ts, txt) {
 const thumb = id => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
 
 /* ---------- API: Piped con Invidious di riserva ---------- */
-const PIPED = ['https://api.piped.private.coffee', 'https://pipedapi.kavin.rocks', 'https://pipedapi.leptons.xyz',
-  'https://piped-api.lunar.icu', 'https://pipedapi.ducks.party', 'https://pipedapi.reallyaweso.me', 'https://pipedapi.nosebs.ru'];
+const PIPED = ['https://api.piped.private.coffee', 'https://pipedapi.kavin.rocks', 'https://pipedapi.leptons.xyz', 'https://pipedapi.nosebs.ru',
+  'https://pipedapi-libre.kavin.rocks', 'https://piped-api.privacy.com.de', 'https://pipedapi.adminforge.de', 'https://api.piped.yt',
+  'https://pipedapi.drgns.space', 'https://pipedapi.owo.si', 'https://pipedapi.ducks.party', 'https://piped-api.codespace.cz',
+  'https://pipedapi.reallyaweso.me', 'https://pipedapi.darkness.services', 'https://pipedapi.orangenet.cc', 'https://piped-api.lunar.icu'];
 let INV = ['https://yt.chocolatemoo53.com', 'https://inv.nadeko.net', 'https://invidious.nerdvpn.de'];
 
 async function getJSON(url, ms = 8000) {
@@ -347,16 +349,18 @@ function youPage(tab = S.get('youTab', 'v')) {
     (groups[k] ||= []).push(h);
   }
   view.innerHTML = `<h2 class="sec-title">Tu</h2>
-    <div class="tabs"><button class="chip ${tab === 'v' ? 'on' : ''}" data-tab="v">Video visti (${hist.length})</button><button class="chip ${tab === 'q' ? 'on' : ''}" data-tab="q">Ricerche (${qs.length})</button><button class="chip ${tab === 's' ? 'on' : ''}" data-tab="s">Impostazioni</button></div>
+    <div class="tabs"><button class="chip ${tab === 'v' ? 'on' : ''}" data-tab="v">Video visti (${hist.length})</button><button class="chip ${tab === 'l' ? 'on' : ''}" data-tab="l">Per la lezione (${Saved.list().length})</button><button class="chip ${tab === 'q' ? 'on' : ''}" data-tab="q">Ricerche (${qs.length})</button><button class="chip ${tab === 's' ? 'on' : ''}" data-tab="s">Impostazioni</button></div>
     <div id="yb"></div>
     <div class="burn-wrap"><button class="burn" id="burn" aria-label="Tieni premuto per cancellare cronologia e ricerche">${ico('flame')}<span>Tieni premuto per bruciare la cronologia</span><i></i></button></div>`;
   const yb = $('#yb');
-  if (tab === 'v') yb.innerHTML = hist.length ? Object.entries(groups).map(([k, l]) => `<div class="dayhdr">${k}</div><div class="list">${l.map(v => li(v, 1)).join('')}</div>`).join('') : emptyBox('clock', 'I video che guardi compaiono qui. Restano solo su questo dispositivo.');
+  if (tab === 'l') yb.innerHTML = Saved.list().length ? `<div class="list" style="margin-top:10px">${Saved.list().map(v => li(v, 1).replace('data-del=', 'data-unsave=')).join('')}</div>` : emptyBox('down', 'I video salvati per la lezione compaiono qui. Partono senza pubblicità e senza internet.');
+  else if (tab === 'v') yb.innerHTML = hist.length ? Object.entries(groups).map(([k, l]) => `<div class="dayhdr">${k}</div><div class="list">${l.map(v => li(v, 1)).join('')}</div>`).join('') : emptyBox('clock', 'I video che guardi compaiono qui. Restano solo su questo dispositivo.');
   else if (tab === 'q') yb.innerHTML = qs.length ? `<ul class="sugg" style="padding:0">${qs.map(t => `<li class="recent"><button data-q="${esc(t)}">${ico('clock')}<span>${esc(t)}</span></button><button class="icon-btn" data-rmq="${esc(t)}" aria-label="Rimuovi">${ico('x')}</button></li>`).join('')}</ul>` : emptyBox('search', 'Nessuna ricerca salvata.');
   else yb.innerHTML = `<div class="set" style="margin-top:8px">
       <label><span>Salto automatico (SponsorBlock)<small>Salta sponsor, intro, finali, autopromozioni e richieste di iscrizione. Le singole voci si scelgono dal pulsante Salta sotto il video.</small></span><input type="checkbox" class="sw" data-k="sb" ${cfg.sb ? 'checked' : ''}></label>
       <label><span>Riproduzione automatica<small>A fine video parte il prossimo</small></span><input type="checkbox" class="sw" data-k="auto" ${cfg.auto ? 'checked' : ''}></label>
       <label><span>Riprendi da dove eri rimasto</span><input type="checkbox" class="sw" data-k="resume" ${cfg.resume ? 'checked' : ''}></label>
+      <label><span>Mai il player di YouTube<small>Il player di YouTube può mostrare pubblicità. Attivo: se il file diretto non arriva, NoPub chiede di riprovare invece di usarlo.</small></span><input type="checkbox" class="sw" data-k="noYT" ${cfg.noYT ? 'checked' : ''}></label>
       <label><span>Prova il player nativo<small>Se un'istanza fornisce il flusso diretto: PiP e audio a schermo spento più affidabili</small></span><input type="checkbox" class="sw" data-k="native" ${cfg.native ? 'checked' : ''}></label>
       <div class="srow"><span>Paese delle tendenze</span><select id="reg">${['IT', 'CH', 'US', 'GB', 'DE', 'FR', 'ES'].map(c => `<option ${c === cfg.region ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
       <div class="srow"><span>Istanza in uso<small>${esc(S.get('piped', PIPED[0]).replace('https://', ''))}</small></span></div>
@@ -365,6 +369,7 @@ function youPage(tab = S.get('youTab', 'v')) {
   yb.onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.del) { e.preventDefault(); H.remove(b.dataset.del); youPage('v'); }
+    if (b.dataset.unsave) { e.preventDefault(); Saved.del(b.dataset.unsave).then(() => youPage('l')); }
     if (b.dataset.rmq) { H.removeQ(b.dataset.rmq); youPage('q'); }
     if (b.dataset.q) { H.addQ(b.dataset.q); go('#/search?q=' + encodeURIComponent(b.dataset.q)); }
   };
@@ -383,6 +388,7 @@ async function watchPage(id, t) {
       <a class="w-ch" id="wCh" href="${v.ch ? `#/channel?id=${v.ch}&n=${encodeURIComponent(v.author || '')}` : `#/search?q=${encodeURIComponent(v.author || '')}`}">${avatar(v)}<b>${esc(v.author || '')}</b></a>
       <div class="acts">
         <button class="act" id="aTr">${ico('doc')}Trascrizione</button>
+        <button class="act ${Saved.has(id) ? 'on' : ''}" id="aSave">${ico('down')}Salva per la lezione</button>
         <button class="act" id="aDown">${ico('down')}Scarica</button>
         <button class="act" id="aPip">${ico('pip')}Finestra</button>
         <button class="act" id="aShare">${ico('share')}Condividi</button>
@@ -402,6 +408,7 @@ async function watchPage(id, t) {
   $('#aLoop').onclick = e => { P.loop = !P.loop; e.currentTarget.classList.toggle('on', P.loop); };
   $('#aLoop').classList.toggle('on', !!P.loop);
   $('#aTr').onclick = () => transcriptSheet(id);
+  $('#aSave').onclick = () => saveSheet(id);
   $('#wDesc').onclick = e => { if (!e.target.closest('a')) e.currentTarget.classList.toggle('open'); };
 
   setMini(false);
@@ -449,6 +456,50 @@ function share() {
   const v = W?.v || {}, url = `${location.origin}${location.pathname}#/watch?v=${P.id}`;
   if (navigator.share) navigator.share({ title: v.title || 'NoPub', url }).catch(() => {});
   else navigator.clipboard?.writeText(url).then(() => toast('Link copiato'));
+}
+
+function spinMsg() { const m = $('#pmsg'); m.innerHTML = '<div class="spin" style="margin:0"></div>'; m.hidden = false; }
+
+/* video salvati sul dispositivo per la lezione (Cache Storage) */
+const Saved = {
+  key: id => new URL('./offline/' + id + '.mp4', location.href).href,
+  list: () => S.get('saved', []),
+  has: id => Saved.list().some(x => x.id === id),
+  async get(id) {
+    if (!Saved.has(id)) return null;
+    try { const c = await caches.open('nopub-video'); const r = await c.match(Saved.key(id)); return r ? URL.createObjectURL(await r.blob()) : null; } catch { return null; }
+  },
+  async put(id, url, meta, onProg) {
+    const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status);
+    const total = +r.headers.get('content-length') || 0, rd = r.body.getReader(), parts = []; let got = 0;
+    for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; onProg?.(got, total); }
+    const blob = new Blob(parts, { type: 'video/mp4' });
+    if (blob.size < 50000) throw new Error('file vuoto');
+    const c = await caches.open('nopub-video');
+    await c.put(Saved.key(id), new Response(blob, { headers: { 'content-type': 'video/mp4' } }));
+    S.set('saved', [{ id, title: meta.title, author: meta.author, dur: meta.dur, size: blob.size, ts: Date.now() }, ...Saved.list().filter(x => x.id !== id)]);
+  },
+  async del(id) { try { const c = await caches.open('nopub-video'); await c.delete(Saved.key(id)); } catch {} S.set('saved', Saved.list().filter(x => x.id !== id)); }
+};
+async function saveSheet(id) {
+  const v = W?.v || { id };
+  if (Saved.has(id)) {
+    const b = sheet(`<h2>Salvato per la lezione</h2><p class="note">${esc(v.title || '')}<br>Questo video parte dalla memoria del dispositivo, senza pubblicità e senza internet.</p>
+      <button class="opt" id="svDel">${ico('trash')}Rimuovi dal dispositivo</button>`);
+    $('#svDel', b).onclick = async () => { await Saved.del(id); closeSheet(); toast('Rimosso'); $('#aSave')?.classList.remove('on'); };
+    return;
+  }
+  const b = sheet(`<h2>Salva per la lezione</h2><p class="note">${esc(v.title || '')}</p><div id="sv"><div class="spin"></div></div>`);
+  let info = P.info;
+  if (!info?.files?.length) { S.del('deadStreams'); info = await API.streams(id).catch(() => null); }
+  const box = $('#sv', b); if (!box) return;
+  const src = info?.files?.length ? P.pickSrc(Object.assign({}, info, { hls: null })) : null;
+  if (!src) { box.innerHTML = `<p class="note">Adesso nessuna istanza dà il file di questo video. Riprova tra poco.</p><button class="opt" id="svRetry">${ico('loop')}Riprova</button>`; $('#svRetry', b).onclick = () => saveSheet(id); return; }
+  box.innerHTML = `<p class="note">Il video resta sul dispositivo: in classe parte subito, senza pubblicità, anche senza internet.</p><div class="bar"><i id="svBar"></i></div><p class="note" id="svTxt">Scarico…</p>`;
+  try {
+    await Saved.put(id, src, v, (g, t) => { const bar = $('#svBar'), tx = $('#svTxt'); if (bar) bar.style.width = t ? (g / t * 100) + '%' : '50%'; if (tx) tx.textContent = sizeTxt(g) + (t ? ' di ' + sizeTxt(t) : ''); });
+    closeSheet(); toast('Salvato per la lezione'); $('#aSave')?.classList.add('on');
+  } catch { box.innerHTML = `<p class="note">Il download si è interrotto. Riprova.</p><button class="opt" id="svRetry">${ico('loop')}Riprova</button>`; $('#svRetry', b).onclick = () => saveSheet(id); }
 }
 
 /* trascrizione: sottotitoli del video come testo, con tempi cliccabili */
@@ -631,18 +682,41 @@ const P = {
     vid.pause();
     $('#miniTitle').textContent = v.title || ''; $('#miniAuthor').textContent = v.author || '';
     H.add(Object.assign({ id }, v));
-    if (cfg.native) {
-      // flusso diretto: tentativo breve, poi si passa all'embed
-      const info = await Promise.race([API.streams(id).catch(() => null), sleep(6500).then(() => null)]);
+    if (this.yt) try { this.yt.getIframe().hidden = true; } catch {}
+    vid.hidden = true; spinMsg();
+    // 1. video salvato sul dispositivo: parte subito, senza rete né pubblicità
+    const saved = await Saved.get(id);
+    if (this.id !== id) return;
+    if (saved) { $('#pmsg').hidden = true; return this.native(saved, start); }
+    // 2. file diretto: tutte le istanze, fino a tre giri
+    let info = null;
+    for (let round = 0; round < 3 && !info; round++) {
+      if (round) { S.del('deadStreams'); await sleep(1500); }
+      info = await Promise.race([API.streams(id).catch(() => null), sleep(8000).then(() => null)]);
       if (this.id !== id) return;
-      if (info) {
-        this.info = info;
-        if (!v.title && info.title) Object.assign(W.v, { title: info.title, author: info.author }), fillInfo();
-        const src = info.files.length ? this.pickSrc(info) : null;
-        if (src) return this.native(src, start);
-      }
+      if (info && !info.files.length) { this.info = info; info = null; }
     }
+    if (info) {
+      this.info = info;
+      if (!v.title && info.title) Object.assign(W.v, { title: info.title, author: info.author }), fillInfo();
+      const src = this.pickSrc(info);
+      if (src) { $('#pmsg').hidden = true; return this.native(src, start); }
+    }
+    // 3. il player di YouTube porta pubblicità: si usa solo se scelto
+    if (cfg.noYT) return this.blocked(id, start);
+    $('#pmsg').hidden = true;
     this.embed(id, start);
+  },
+  blocked(id, start) {
+    this.mode = null;
+    const m = $('#pmsg');
+    m.innerHTML = `<div class="blk" style="background-image:url(https://i.ytimg.com/vi/${id}/hqdefault.jpg)"><div>
+      <p>In questo momento il video non arriva senza pubblicità.</p>
+      <button class="act on" id="blkRetry">${ico('loop')}Riprova</button>
+      <button class="blk-yt" id="blkYt">Guarda col player di YouTube (può avere pubblicità)</button></div></div>`;
+    m.hidden = false;
+    $('#blkRetry').onclick = () => { S.del('deadStreams'); const v = W?.v || { id }; this.id = null; this.load(id, start, v); };
+    $('#blkYt').onclick = () => { m.hidden = true; this.embed(id, start); };
   },
   pickSrc(info) {
     const canHls = vid.canPlayType('application/vnd.apple.mpegurl');
@@ -758,7 +832,7 @@ vid.addEventListener('pause', () => {
 });
 vid.addEventListener('play', () => P.syncBtn());
 vid.addEventListener('ended', () => P.ended());
-vid.addEventListener('error', () => { if (P.mode === 'native' && P.id) { P.embed(P.id, vid.currentTime || 0); } });
+vid.addEventListener('error', () => { if (P.mode === 'native' && P.id) { if (cfg.noYT) P.blocked(P.id, vid.currentTime || 0); else P.embed(P.id, vid.currentTime || 0); } });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && P.mode === 'native' && P.wantPlay && !document.pictureInPictureElement && vid.webkitPresentationMode !== 'picture-in-picture') {
     try { if (vid.webkitSupportsPresentationMode?.('picture-in-picture')) vid.webkitSetPresentationMode('picture-in-picture'); } catch {}
