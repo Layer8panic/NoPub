@@ -649,12 +649,35 @@ const P = {
     H.add(Object.assign({ id }, v));
     if (this.yt) try { this.yt.getIframe().hidden = true; } catch {}
     vid.hidden = true; spinMsg();
-    // player di Piped (open source): mai pubblicità. Si sceglie il sito Piped il cui server risponde per primo.
-    const pick = await Promise.any(PFRONT.map(([f, api]) => getJSON(`${api}/streams/${id}`, 7000).then(j => ({ f, api, j })))).catch(() => null);
+    // Tutte le fonti senza pubblicità in parallelo: vince il primo file che l'iPhone riesce davvero ad aprire.
+    const canHls = !!vid.canPlayType('application/vnd.apple.mpegurl');
+    const apis = uniq([...PFRONT.map(x => x[1]), ...PIPED]);
+    const win = await new Promise(res => {
+      let done = false; const probes = [];
+      const end = u => { if (done) return; done = true; probes.forEach(p => { p.removeAttribute('src'); p.load(); }); res(u); };
+      const tryU = u => {
+        if (done || !u) return;
+        const p = document.createElement('video'); p.muted = true; p.playsInline = true; p.preload = 'metadata'; probes.push(p);
+        p.onloadedmetadata = () => end(u); p.src = u; p.load();
+      };
+      setTimeout(() => end(null), 10000);
+      INV.slice(0, 10).forEach(b => tryU(`${b}/latest_version?id=${id}&itag=18&local=true`));
+      apis.forEach(api => getJSON(`${api}/streams/${id}`, 8000).then(j => {
+        if (this.id !== id) return end(null);
+        if (!this.info) {
+          this.info = API.fromPiped(j);
+          const f = PFRONT.find(x => x[1] === api); if (f) this.front = f[0];
+          if (!v.title && j.title) { Object.assign(W.v, { title: j.title, author: j.uploader }); fillInfo(); }
+        }
+        if (canHls) tryU(j.hls);
+        (j.videoStreams || []).filter(x => !x.videoOnly).forEach(x => tryU(x.url));
+      }).catch(() => {}));
+    });
     if (this.id !== id) return;
-    this.front = pick?.f || S.get('pfront') || PFRONT[0][0];
-    if (pick) { S.set('pfront', pick.f); this.info = API.fromPiped(pick.j); if (!v.title && pick.j.title) { Object.assign(W.v, { title: pick.j.title, author: pick.j.uploader }); fillInfo(); } }
     $('#pmsg').hidden = true;
+    if (win) return this.native(win, start);
+    // ultima strada: il player di Piped
+    this.front = this.front || S.get('pfront') || PFRONT[0][0];
     this.piped(id, start);
   },
   piped(id, start) {
@@ -675,7 +698,7 @@ const P = {
   native(src, start) {
     this.mode = 'native';
     if (this.yt) try { this.yt.stopVideo(); } catch {}
-    if ($('#pif')) $('#pif').hidden = true; vid.hidden = false;
+    if ($('#pif')) { $('#pif').hidden = true; $('#pif').src = 'about:blank'; } vid.hidden = false;
     vid.src = src; vid.loop = false;
     vid.addEventListener('loadedmetadata', () => { if (start) vid.currentTime = start; }, { once: true });
     vid.play().catch(() => {});
