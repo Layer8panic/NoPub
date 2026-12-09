@@ -99,19 +99,36 @@ function normP(x) {
   const id = (x.url || '').split('v=')[1]?.split('&')[0];
   if (!id) return null;
   const v = { id, title: x.title, author: x.uploaderName, ch: (x.uploaderUrl || '').split('/channel/')[1], avatar: x.uploaderAvatar,
-    dur: x.duration, views: x.views, ago: ago(x.uploaded, x.uploadedDate), live: x.duration === -1 && !x.uploadedDate, short: x.isShort };
+    dur: x.duration, views: x.views, ts: x.uploaded > 0 ? x.uploaded : 0, ago: ago(x.uploaded, x.uploadedDate), live: x.duration === -1 && !x.uploadedDate, short: x.isShort };
   cache.set(id, Object.assign(cache.get(id) || {}, v)); return v;
 }
 function normI(x) {
   if (x.type && x.type !== 'video') return null;
   const v = { id: x.videoId, title: x.title, author: x.author, ch: x.authorId, avatar: x.authorThumbnails?.at?.(-1)?.url,
-    dur: x.lengthSeconds, views: x.viewCount, ago: ago(x.published * 1000), live: !!x.liveNow };
+    dur: x.lengthSeconds, views: x.viewCount, ts: x.published ? x.published * 1000 : 0, ago: ago(x.published * 1000), live: !!x.liveNow };
   cache.set(v.id, Object.assign(cache.get(v.id) || {}, v)); return v;
 }
 const vids = (arr, f) => (arr || []).filter(x => !x.type || x.type === 'stream' || x.type === 'video').map(f).filter(Boolean);
 
 const API = {
-  async search(q, next) {
+  async search(q, next, f) {
+    // filtri come su YouTube: ordine, data di caricamento, durata (indici di Invidious)
+    if (f && (f.sort || f.date || f.dur)) {
+      const page = next?.i || 1;
+      try {
+        const { j } = await inv(`/api/v1/search?q=${encodeURIComponent(q)}&type=video&page=${page}${f.sort ? '&sort_by=' + f.sort : ''}${f.date ? '&date=' + f.date : ''}${f.dur ? '&duration=' + f.dur : ''}`);
+        return { items: vids(j, normI), next: j.length ? { i: page + 1 } : null };
+      } catch {
+        // ripiego: risultati normali filtrati e ordinati qui
+        const r = await API.search(q, next?.p ? next : null);
+        const day = 864e5, lim = { hour: 36e5, today: day, week: 7 * day, month: 31 * day, year: 366 * day }[f.date];
+        let it = r.items.filter(v => (!lim || (v.ts && Date.now() - v.ts <= lim)) &&
+          (!f.dur || (f.dur === 'short' ? v.dur < 240 : f.dur === 'medium' ? v.dur >= 240 && v.dur <= 1200 : v.dur > 1200)));
+        if (f.sort === 'upload_date') it.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+        if (f.sort === 'view_count') it.sort((a, b) => (b.views || 0) - (a.views || 0));
+        return { items: it, next: r.next };
+      }
+    }
     try {
       const j = next?.p ? await piped(`/nextpage/search?q=${encodeURIComponent(q)}&filter=videos&nextpage=${encodeURIComponent(next.p)}`)
         : await piped(`/search?q=${encodeURIComponent(q)}&filter=videos`);
@@ -133,9 +150,16 @@ const API = {
   async channel(id, next) {
     try {
       const j = next ? await piped(`/nextpage/channel/${id}?nextpage=${encodeURIComponent(next)}`) : await piped(`/channel/${id}`);
-      return { name: j.name, avatar: j.avatarUrl, banner: j.bannerUrl, subs: j.subscriberCount, items: vids(j.relatedStreams, normP), next: j.nextpage };
+      let items = vids(j.relatedStreams, normP), np = j.nextpage;
+      // alcuni server mettono i video solo nella pagina successiva
+      for (let i = 0; i < 2 && !items.length && np; i++) {
+        const k = await piped(`/nextpage/channel/${id}?nextpage=${encodeURIComponent(np)}`);
+        items = vids(k.relatedStreams, normP); np = k.nextpage;
+      }
+      if (!items.length && !next) throw new Error('vuoto');
+      return { name: j.name, avatar: j.avatarUrl, banner: j.bannerUrl, subs: j.subscriberCount, items, next: np };
     } catch {
-      const { j } = await inv(`/api/v1/channels/${id}/videos`);
+      const { j } = await inv(`/api/v1/channels/${id}/videos?sort_by=newest`);
       return { items: vids(j.videos || j, normI), next: null };
     }
   },
@@ -339,13 +363,19 @@ async function homePage(cat = '') {
 }
 const netErr = () => `<div class="empty">${ico('x')}<div>Le istanze pubbliche non rispondono in questo momento.<br>Riprova tra poco.</div><button class="more" onclick="render()">Riprova</button></div>`;
 
-async function searchPage(q) {
-  view.innerHTML = `<div id="sf">${skel(6)}</div>`;
+const SFILT = [
+  ['sort', [['', 'Pertinenza'], ['upload_date', 'Più recenti'], ['view_count', 'Più visti']]],
+  ['date', [['', 'Sempre'], ['today', 'Oggi'], ['week', 'Settimana'], ['month', 'Mese'], ['year', 'Anno']]],
+  ['dur', [['', 'Ogni durata'], ['short', 'Sotto 4 min'], ['medium', '4-20 min'], ['long', 'Oltre 20 min']]]];
+async function searchPage(q, f = S.get('sfilt', {})) {
+  view.innerHTML = `<div class="sfilt">${SFILT.map(([k, opts]) => `<select data-f="${k}" aria-label="${k}">${opts.map(([v, n]) => `<option value="${v}" ${(f[k] || '') === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`).join('')}</div><div id="sf">${skel(6)}</div>`;
+  view.querySelector('.sfilt').onchange = e => { const k = e.target.dataset.f; const nf = Object.assign({}, f, { [k]: e.target.value }); S.set('sfilt', nf); searchPage(q, nf); };
   try {
-    let { items, next } = await API.search(q);
+    let { items, next } = await API.search(q, null, f);
     const draw = () => {
-      $('#sf').innerHTML = items.length ? `<div class="feed">${items.map(card).join('')}</div>${next ? '<button class="more" id="more">Altri risultati</button>' : ''}` : emptyBox('search', `Nessun risultato per “${esc(q)}”`);
-      const m = $('#more'); if (m) m.onclick = async () => { m.textContent = 'Caricamento…'; try { const r = await API.search(q, next); items = items.concat(r.items.filter(v => !items.some(x => x.id === v.id))); next = r.next; draw(); } catch { m.textContent = 'Riprova'; } };
+      if (!$('#sf')) return;
+      $('#sf').innerHTML = items.length ? `<div class="feed">${items.map(card).join('')}</div>${next ? '<button class="more" id="more">Altri risultati</button>' : ''}` : emptyBox('search', `Nessun risultato per “${esc(q)}” con questi filtri`);
+      const m = $('#more'); if (m) m.onclick = async () => { m.textContent = 'Caricamento…'; try { const r = await API.search(q, next, f); items = items.concat(r.items.filter(v => !items.some(x => x.id === v.id))); next = r.next; draw(); } catch { m.textContent = 'Riprova'; } };
     };
     draw();
   } catch { $('#sf').innerHTML = netErr(); }

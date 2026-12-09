@@ -248,3 +248,7 @@ select{background:var(--bg3);color:var(--fg);border:0;border-radius:8px;padding:
 .menu svg{width:22px;height:22px;flex:none}
 .menu span{display:flex;flex-direction:column}
 .menu small{color:var(--fg2);font-size:12px}
+.sfilt{display:flex;gap:8px;padding:10px 12px;overflow-x:auto;scrollbar-width:none}
+.sfilt::-webkit-scrollbar{display:none}
+.sfilt select{flex:none;background:var(--bg3);color:var(--fg);border:0;border-radius:999px;padding:8px 30px 8px 14px;font:inherit;font-size:14px;appearance:none;-webkit-appearance:none;
+  background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:right 15px center,right 10px center;background-size:5px 5px;background-repeat:no-repeat}
