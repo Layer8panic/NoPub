@@ -542,22 +542,27 @@ async function transcriptSheet(id) {
 
 /* scudo pubblicità: se nel player di YouTube parte uno spot (il tempo del video resta fermo mentre "suona"),
    lo copre con la copertina e toglie l'audio finché non riparte il video vero */
-const AD = { t: -1, still: 0, on: false, muted: false };
+const AD = { t: -1, still: 0, on: false, muted: false, ok: 0 };
 setInterval(() => {
   const y = P.yt;
   if (P.mode !== 'yt' || !y?.getPlayerState) return;
-  const st = y.getPlayerState(), t = y.getCurrentTime?.() || 0;
+  const st = y.getPlayerState(), t = y.getCurrentTime?.() || 0, d = y.getDuration?.() || 0;
   AD.still = st === 1 && Math.abs(t - AD.t) < 0.05 ? AD.still + 250 : 0;
   AD.t = t;
+  // durata attesa del video (dalla ricerca o dalla cronologia): se il player ne suona uno di durata diversa, è uno spot
+  const exp = (W?.id === P.id && W.v?.dur) || H.get(P.id)?.dur || cache.get(P.id)?.dur || 0;
+  const wrongDur = st === 1 && exp > 30 && d > 0 && Math.abs(d - exp) > 3;
+  const isAd = wrongDur || AD.still >= 1000;
   const cover = $('#adCover');
-  if (AD.still >= 1000 && !AD.on) {
-    AD.on = true;
-    if (!y.isMuted()) { y.mute(); AD.muted = true; }
-    AD.tries = (AD.tries || 0) + 1;
-    if (AD.tries <= 2) { const at = H.get(P.id)?.pos || 0; setTimeout(() => { try { y.loadVideoById({ videoId: P.id, startSeconds: at }); } catch {} }, 400); }
-    cover.style.backgroundImage = `url(https://i.ytimg.com/vi/${P.id}/hqdefault.jpg)`; cover.hidden = false;
-  } else if (AD.on && st === 1 && AD.still === 0) {
-    AD.on = false; AD.tries = 0; cover.hidden = true;
+  if (isAd) {
+    AD.ok = 0;
+    if (!AD.on) {
+      AD.on = true;
+      if (!y.isMuted()) { y.mute(); AD.muted = true; }
+      cover.style.backgroundImage = `url(https://i.ytimg.com/vi/${P.id}/hqdefault.jpg)`; cover.hidden = false;
+    }
+  } else if (AD.on && st === 1 && ++AD.ok >= 3) {
+    AD.on = false; AD.ok = 0; cover.hidden = true;
     if (AD.muted) { y.unMute(); AD.muted = false; }
   }
 }, 250);
@@ -850,7 +855,7 @@ setInterval(() => {
   const t = P.time(), d = P.dur();
   if (cfg.sb && P.mode !== 'piped' && W?.id === P.id) for (const g of W.sb) if (cfg.sbCats[g.c] && t >= g.a && t < g.b - 0.5) { P.seek(g.b); break; }
   if (d > 0) $('#miniProg').style.width = (t / d * 100) + '%';
-  if (Date.now() - P.lastSave > 4000 && t > 0) { P.lastSave = Date.now(); H.patch(P.id, { pos: Math.floor(t), dur: d > 0 ? Math.floor(d) : undefined }); }
+  if (!AD.on && Date.now() - P.lastSave > 4000 && t > 0) { P.lastSave = Date.now(); H.patch(P.id, { pos: Math.floor(t), dur: H.get(P.id)?.dur || (d > 0 ? Math.floor(d) : undefined) }); }
 }, 500);
 
 /* posizione del player: sopra lo slot della pagina, oppure mini */
