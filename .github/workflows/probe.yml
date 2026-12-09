@@ -1,0 +1,18 @@
+name: probe
+on: push
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          UA="Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+          mkdir s && cd s
+          curl -sL -A "$UA" https://skipcut.com/ -o index.html
+          curl -sI -A "$UA" https://skipcut.com/ | grep -i -E "frame|content-security" || true
+          echo "== scripts"; grep -oE '<script[^>]*src="[^"]+"' index.html
+          for u in $(grep -oE '<script[^>]*src="[^"]+"' index.html | sed -E 's/.*src="([^"]+)"/\1/' | grep -v '^https\?://\(www\.\)\?\(google\|cdn\|pagead\|static\)' ); do
+            case "$u" in http*) url="$u";; /*) url="https://skipcut.com$u";; *) url="https://skipcut.com/$u";; esac
+            f=$(echo "$u" | tr '/?=&' '____'); curl -sL -A "$UA" "$url" -o "$f"; echo "got $url $(wc -c < "$f")"
+          done
+          echo "== matches"
+          grep -n -o -E '.{0,300}(youtube-nocookie|youtube\.com/embed|playerVars|new YT\.Player|iframe_api|origin:|widget_referrer|enablejsapi|referrerpolicy|referrerPolicy|adformat|el=|ad_).{0,300}' * | head -80
