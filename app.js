@@ -296,6 +296,12 @@ window.addEventListener('hashchange', render);
 function openSkipcut(id, keep) {
   const v = cache.get(id) || H.get(id) || { id };
   H.add(Object.assign({ id }, v));
+  if (keep) {
+    // dal pulsante: SkipCut in una nuova scheda, NoPub resta dov'è (video in pausa)
+    P.pause();
+    const w = window.open(`https://skipcut.com/?v=${id}&autoplay=1`, '_blank', 'noopener');
+    if (w !== null || !navigator.userAgent.includes('Mobile')) return;
+  }
   if (P.id) P.stop();
   if (!keep) history.replaceState(null, '', location.pathname + (lastKey && !lastKey.startsWith('#/watch') ? lastKey : '#/'));
   location.assign(`https://skipcut.com/?v=${id}&autoplay=1`);
