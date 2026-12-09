@@ -405,15 +405,11 @@ async function watchPage(id, t) {
     <div class="w-info"><h1 id="wTitle">${esc(v.title || 'Caricamento…')}</h1><div class="sub" id="wSub">${esc([views(v.views), v.ago].filter(Boolean).join(' · '))}</div>
       <a class="w-ch" id="wCh" href="${v.ch ? `#/channel?id=${v.ch}&n=${encodeURIComponent(v.author || '')}` : `#/search?q=${encodeURIComponent(v.author || '')}`}">${avatar(v)}<b>${esc(v.author || '')}</b></a>
       <div class="acts">
-        <button class="act on" id="aSk">${ico('play')}SkipCut</button>
         <button class="act" id="aTr">${ico('doc')}Trascrizione</button>
         <button class="act" id="aDown">${ico('down')}Scarica</button>
-        <button class="act" id="aPip">${ico('pip')}Finestra</button>
         <button class="act" id="aShare">${ico('share')}Condividi</button>
-        <button class="act" id="aTimer">${ico('moon')}<span>Timer</span></button>
-        <button class="act ${cfg.sb ? 'on' : ''}" id="aSb">${ico('shield')}Salta</button>
-        <button class="act" id="aLoop">${ico('loop')}Ripeti</button>
-        <a class="act" href="https://www.youtube.com/watch?v=${id}" target="_blank" rel="noopener">${ico('yt')}YouTube</a>
+        <button class="act" id="aPip">${ico('pip')}Finestra</button>
+        <button class="act" id="aMore">${ico('more')}Altro</button>
       </div>
       <div class="desc" id="wDesc" hidden></div>
     </div></div>
@@ -421,12 +417,8 @@ async function watchPage(id, t) {
   $('#aDown').onclick = () => downloadSheet(id);
   $('#aPip').onclick = () => P.pip();
   $('#aShare').onclick = share;
-  $('#aTimer').onclick = timerSheet;
-  $('#aSb').onclick = sbSheet;
-  $('#aLoop').onclick = e => { P.loop = !P.loop; e.currentTarget.classList.toggle('on', P.loop); };
-  $('#aLoop').classList.toggle('on', !!P.loop);
-  $('#aSk').onclick = () => openSkipcut(id, true);
   $('#aTr').onclick = () => transcriptSheet(id);
+  $('#aMore').onclick = () => moreSheet(id);
   $('#wDesc').onclick = e => { if (!e.target.closest('a')) e.currentTarget.classList.toggle('open'); };
 
   setMini(false);
@@ -560,6 +552,23 @@ setInterval(() => {
   }
 }, 250);
 
+/* menu Altro: le funzioni meno usate, in un posto solo */
+function moreSheet(id) {
+  const b = sheet(`<h2>Altro</h2><div class="menu">
+    <button data-m="timer">${ico('moon')}<span>Timer di spegnimento</span></button>
+    <button data-m="sb">${ico('shield')}<span>Salta intro e sponsor<small>${cfg.sb ? 'attivo' : 'spento'}</small></span></button>
+    <button data-m="loop">${ico('loop')}<span>Ripeti video<small>${P.loop ? 'attivo' : 'spento'}</small></span></button>
+    <button data-m="sk">${ico('play')}<span>Apri con SkipCut</span></button>
+    <a href="https://www.youtube.com/watch?v=${id}" target="_blank" rel="noopener">${ico('yt')}<span>Apri su YouTube</span></a></div>`);
+  b.onclick = e => {
+    const m = e.target.closest('[data-m]')?.dataset.m; if (!m) return;
+    if (m === 'timer') timerSheet();
+    if (m === 'sb') sbSheet();
+    if (m === 'loop') { P.loop = !P.loop; closeSheet(); toast(P.loop ? 'Ripeti attivo' : 'Ripeti spento'); }
+    if (m === 'sk') openSkipcut(id, true);
+  };
+}
+
 /* cosa saltare in automatico (dati SponsorBlock) */
 function sbSheet() {
   const n = W?.sb?.length || 0;
@@ -569,7 +578,7 @@ function sbSheet() {
       ${Object.entries(SB).map(([k, t]) => `<label><span>${t}</span><input type="checkbox" class="sw" data-c="${k}" ${cfg.sbCats[k] ? 'checked' : ''}></label>`).join('')}
     </div>`);
   b.onchange = e => {
-    if (e.target.dataset.all != null) { cfg.sb = e.target.checked; $('#aSb')?.classList.toggle('on', cfg.sb); }
+    if (e.target.dataset.all != null) cfg.sb = e.target.checked;
     if (e.target.dataset.c) cfg.sbCats[e.target.dataset.c] = e.target.checked;
     saveCfg();
   };
@@ -683,33 +692,35 @@ const P = {
     H.add(Object.assign({ id }, v));
     if (this.yt) try { this.yt.getIframe().hidden = true; } catch {}
     vid.hidden = true; spinMsg();
-    // Dati del video dai server Piped (il primo che risponde)
-    const apis = uniq([S.get('pipedS'), ...PFRONT.map(x => x[1]), ...PIPED]);
-    const got = await Promise.any(apis.map(api => getJSON(`${api}/streams/${id}`, 9000).then(j => {
-      if (!(j.videoStreams || []).length) throw 0; return { api, j };
-    }))).catch(() => null);
+    // Player come SkipCut: player ufficiale di YouTube creato una volta, poi loadVideoById
+    this.ytPlay(id, start);
+    // dati extra (trascrizione, download, descrizione) in background, senza bloccare il video
+    return API.streams(id).then(i => { if (this.id === id) this.info = i; }).catch(() => {});
+  },
+  async ytPlay(id, start) {
+    const YT = await loadYT(); if (this.id !== id) return;
+    this.mode = 'yt'; $('#pmsg').hidden = true;
+    vid.pause(); vid.removeAttribute('src'); vid.hidden = true;
+    if ($('#pif')) { $('#pif').hidden = true; $('#pif').src = 'about:blank'; }
+    this.sp?.unload().catch(() => {});
+    if (!this.yt) await new Promise(r => {
+      this.yt = new YT.Player('ytp', {
+        height: '100%', width: '100%', videoId: '',
+        playerVars: { autoplay: 1, mute: 0, playsinline: 1, rel: 0, modestbranding: 1, controls: 1, fs: 1, disablekb: 0, iv_load_policy: 3, cc_load_policy: 0, origin: location.origin, enablejsapi: 1 },
+        events: { onReady: () => r(), onStateChange: e => this.onState(e.data), onError: e => this.ytErr(e.data) }
+      });
+    });
     if (this.id !== id) return;
-    if (got) {
-      S.set('pipedS', got.api);
-      const f = PFRONT.find(x => x[1] === got.api); if (f) this.front = f[0];
-      this.info = API.fromPiped(got.j);
-      if (!v.title && got.j.title) { Object.assign(W.v, { title: got.j.title, author: got.j.uploader }); fillInfo(); }
-      // video e audio separati uniti nel player del telefono: niente pubblicità, funziona anche su iPhone
-      if (await this.dash(got.j, start).catch(() => false)) { $('#pmsg').hidden = true; return; }
-      if (this.id !== id) return;
-    }
-    if (!got) {
-      this.mode = null;
-      const m = $('#pmsg');
-      m.innerHTML = `<div class="blk" style="background-image:url(https://i.ytimg.com/vi/${id}/hqdefault.jpg)"><div><button class="act on" id="pSk">${ico('play')}Guarda con SkipCut</button><button class="blk-yt" id="pRe">Riprova qui</button></div></div>`;
-      m.hidden = false;
-      $('#pSk').onclick = () => openSkipcut(id, true);
-      $('#pRe').onclick = () => { this.id = null; this.load(id, start, W?.v || { id }); };
-      return;
-    }
-    $('#pmsg').hidden = true;
-    this.front = this.front || S.get('pfront') || PFRONT[0][0];
-    this.piped(id, start);
+    this.yt.getIframe().hidden = false;
+    this.yt.loadVideoById({ videoId: id, startSeconds: start || 0 });
+    this.meta();
+  },
+  ytErr(code) {
+    // 101/150: l'autore non permette il video fuori da YouTube
+    const id = this.id; if (!id) return;
+    const m = $('#pmsg');
+    m.innerHTML = `<div class="blk" style="background-image:url(https://i.ytimg.com/vi/${id}/hqdefault.jpg)"><div><p>${code === 101 || code === 150 ? 'L\'autore permette questo video solo su YouTube' : 'Il video non si carica'}</p><button class="act on" id="pSk">${ico('play')}Prova con SkipCut</button></div></div>`;
+    m.hidden = false; $('#pSk').onclick = () => openSkipcut(id, true);
   },
   async dash(j, start) {
     const mpd = buildMpd(j); if (!mpd) return false;
@@ -817,6 +828,7 @@ vid.addEventListener('play', () => P.syncBtn());
 vid.addEventListener('ended', () => P.ended());
 vid.addEventListener('error', () => { if (P.mode === 'native' && P.id) P.piped(P.id, vid.currentTime || 0); });
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden && P.mode === 'yt' && P.wantPlay) [300, 900, 1800].forEach(t => setTimeout(() => { if (document.hidden && P.wantPlay) P.yt?.playVideo?.(); }, t));
   if (document.hidden && P.mode === 'native' && P.wantPlay && !document.pictureInPictureElement && vid.webkitPresentationMode !== 'picture-in-picture') {
     try { if (vid.webkitSupportsPresentationMode?.('picture-in-picture')) vid.webkitSetPresentationMode('picture-in-picture'); } catch {}
   }
