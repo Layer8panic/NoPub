@@ -302,8 +302,9 @@ function openSkipcut(id, keep) {
 }
 
 /* ---------- pagine ---------- */
-const CATS = [['Tutti', ''], ['Musica', 'musica italiana'], ['Gaming', 'gaming ita'], ['Notizie', 'notizie oggi'], ['Calcio', 'calcio highlights'],
-  ['Podcast', 'podcast italiano'], ['Tecnologia', 'tecnologia recensione'], ['Cucina', 'ricette'], ['Comicità', 'comici italiani'], ['Lofi', 'lofi']];
+const CATS = [['Per te', ''], ['Scienze', 'lezione scienze spiegazione'], ['Matematica', 'matematica spiegazione lezione'], ['Storia', 'storia lezione documentario'],
+  ['Italiano', 'letteratura italiana lezione'], ['Inglese', 'english lesson for italian students'], ['Informatica', 'informatica programmazione lezione'],
+  ['Fisica', 'fisica spiegazione lezione'], ['Arte', 'storia dell arte lezione'], ['Geografia', 'geografia documentario'], ['Documentari', 'documentario completo italiano'], ['Musica', 'musica classica']];
 
 async function homePage(cat = '') {
   const cont = H.list().filter(h => h.pos > 30 && h.dur > 0 && h.pos < h.dur - 20).slice(0, 12);
@@ -316,10 +317,10 @@ async function homePage(cat = '') {
     let items;
     if (cat) items = (await API.search(cat)).items;
     else {
-      // home personale: ultime ricerche mescolate alle tendenze
-      const qs = H.qs().slice(0, 2);
-      if (!qs.length) qs.push('video musicali italia', 'trailer ufficiale');
-      const parts = await Promise.allSettled([API.trending(), ...qs.map(q => API.search(q).then(r => r.items))]);
+      // home personale: costruita sulle ultime ricerche, senza tendenze e trailer
+      const qs = H.qs().slice(0, 3);
+      if (!qs.length) qs.push('lezione spiegazione', 'documentario scienza', 'videolezione scuola');
+      const parts = await Promise.allSettled(qs.map(q => API.search(q).then(r => r.items)));
       const lists = parts.filter(p => p.status === 'fulfilled').map(p => p.value);
       if (!lists.length) throw new Error();
       const seen = new Set(), watched = new Set(H.list().slice(0, 50).map(h => h.id));
@@ -377,12 +378,10 @@ function youPage(tab = S.get('youTab', 'v')) {
   if (tab === 'v') yb.innerHTML = hist.length ? Object.entries(groups).map(([k, l]) => `<div class="dayhdr">${k}</div><div class="list">${l.map(v => li(v, 1)).join('')}</div>`).join('') : emptyBox('clock', 'I video che guardi compaiono qui. Restano solo su questo dispositivo.');
   else if (tab === 'q') yb.innerHTML = qs.length ? `<ul class="sugg" style="padding:0">${qs.map(t => `<li class="recent"><button data-q="${esc(t)}">${ico('clock')}<span>${esc(t)}</span></button><button class="icon-btn" data-rmq="${esc(t)}" aria-label="Rimuovi">${ico('x')}</button></li>`).join('')}</ul>` : emptyBox('search', 'Nessuna ricerca salvata.');
   else yb.innerHTML = `<div class="set" style="margin-top:8px">
-      <label><span>Salto automatico (SponsorBlock)<small>Salta sponsor, intro, finali, autopromozioni e richieste di iscrizione. Le singole voci si scelgono dal pulsante Salta sotto il video.</small></span><input type="checkbox" class="sw" data-k="sb" ${cfg.sb ? 'checked' : ''}></label>
+      <label><span>Salto automatico (SponsorBlock)<small>Salta sponsor, intro, finali, autopromozioni e richieste di iscrizione. Le singole voci si scelgono da Altro, sotto il video.</small></span><input type="checkbox" class="sw" data-k="sb" ${cfg.sb ? 'checked' : ''}></label>
       <label><span>Riproduzione automatica<small>A fine video parte il prossimo</small></span><input type="checkbox" class="sw" data-k="auto" ${cfg.auto ? 'checked' : ''}></label>
       <label><span>Riprendi da dove eri rimasto</span><input type="checkbox" class="sw" data-k="resume" ${cfg.resume ? 'checked' : ''}></label>
-      <label><span>Prova il player nativo<small>Se un'istanza fornisce il flusso diretto: PiP e audio a schermo spento più affidabili</small></span><input type="checkbox" class="sw" data-k="native" ${cfg.native ? 'checked' : ''}></label>
-      <div class="srow"><span>Paese delle tendenze</span><select id="reg">${['IT', 'CH', 'US', 'GB', 'DE', 'FR', 'ES'].map(c => `<option ${c === cfg.region ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
-      <div class="srow"><span>Istanza in uso<small>${esc(S.get('piped', PIPED[0]).replace('https://', ''))}</small></span></div>
+      <div class="srow"><span>Come funziona NoPub<small>Il video usa lo stesso player di SkipCut. Cronologia e ricerche restano solo su questo dispositivo. Per cancellarle tieni premuto il pulsante con la fiamma.</small></span></div>
     </div>`;
   view.querySelector('.tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) { S.set('youTab', b.dataset.tab); youPage(b.dataset.tab); } };
   yb.onclick = e => {
@@ -719,7 +718,7 @@ const P = {
     // 101/150: l'autore non permette il video fuori da YouTube
     const id = this.id; if (!id) return;
     const m = $('#pmsg');
-    m.innerHTML = `<div class="blk" style="background-image:url(https://i.ytimg.com/vi/${id}/hqdefault.jpg)"><div><p>${code === 101 || code === 150 ? 'L\'autore permette questo video solo su YouTube' : 'Il video non si carica'}</p><button class="act on" id="pSk">${ico('play')}Prova con SkipCut</button></div></div>`;
+    m.innerHTML = `<div class="blk" style="background-image:url(https://i.ytimg.com/vi/${id}/hqdefault.jpg)"><div><p>${code === 101 || code === 150 ? 'Questo video si vede solo su YouTube' : 'Il video non parte'}</p><button class="act on" id="pSk">${ico('play')}Prova con SkipCut</button></div></div>`;
     m.hidden = false; $('#pSk').onclick = () => openSkipcut(id, true);
   },
   async dash(j, start) {
