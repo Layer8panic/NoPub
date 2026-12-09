@@ -157,6 +157,7 @@ const API = {
         items = vids(k.relatedStreams, normP); np = k.nextpage;
       }
       if (!items.length && !next) throw new Error('vuoto');
+      items.sort((a, b) => (b.ts || 0) - (a.ts || 0));
       return { name: j.name, avatar: j.avatarUrl, banner: j.bannerUrl, subs: j.subscriberCount, items, next: np };
     } catch {
       const { j } = await inv(`/api/v1/channels/${id}/videos?sort_by=newest`);
