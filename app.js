@@ -381,6 +381,7 @@ function youPage(tab = S.get('youTab', 'v')) {
       <label><span>Salto automatico (SponsorBlock)<small>Salta sponsor, intro, finali, autopromozioni e richieste di iscrizione. Le singole voci si scelgono da Altro, sotto il video.</small></span><input type="checkbox" class="sw" data-k="sb" ${cfg.sb ? 'checked' : ''}></label>
       <label><span>Riproduzione automatica<small>A fine video parte il prossimo</small></span><input type="checkbox" class="sw" data-k="auto" ${cfg.auto ? 'checked' : ''}></label>
       <label><span>Riprendi da dove eri rimasto</span><input type="checkbox" class="sw" data-k="resume" ${cfg.resume ? 'checked' : ''}></label>
+      <div class="srow"><span>Blocco pubblicità per iPhone<small>Installa l'app gratuita Userscripts, attivala in Safari e apri questo script: salta gli spot dentro il player.</small></span><a class="act on" href="./nopub-adskip.user.js" target="_blank">Script</a></div>
       <div class="srow"><span>Come funziona NoPub<small>Il video usa lo stesso player di SkipCut. Cronologia e ricerche restano solo su questo dispositivo. Per cancellarle tieni premuto il pulsante con la fiamma.</small></span></div>
     </div>`;
   view.querySelector('.tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) { S.set('youTab', b.dataset.tab); youPage(b.dataset.tab); } };
@@ -404,6 +405,7 @@ async function watchPage(id, t) {
     <div class="w-info"><h1 id="wTitle">${esc(v.title || 'Caricamento…')}</h1><div class="sub" id="wSub">${esc([views(v.views), v.ago].filter(Boolean).join(' · '))}</div>
       <a class="w-ch" id="wCh" href="${v.ch ? `#/channel?id=${v.ch}&n=${encodeURIComponent(v.author || '')}` : `#/search?q=${encodeURIComponent(v.author || '')}`}">${avatar(v)}<b>${esc(v.author || '')}</b></a>
       <div class="acts">
+        <button class="act on" id="aSk">${ico('play')}SkipCut</button>
         <button class="act" id="aTr">${ico('doc')}Trascrizione</button>
         <button class="act" id="aDown">${ico('down')}Scarica</button>
         <button class="act" id="aShare">${ico('share')}Condividi</button>
@@ -418,6 +420,7 @@ async function watchPage(id, t) {
   $('#aShare').onclick = share;
   $('#aTr').onclick = () => transcriptSheet(id);
   $('#aMore').onclick = () => moreSheet(id);
+  $('#aSk').onclick = () => openSkipcut(id, true);
   $('#wDesc').onclick = e => { if (!e.target.closest('a')) e.currentTarget.classList.toggle('open'); };
 
   setMini(false);
@@ -544,9 +547,11 @@ setInterval(() => {
   if (AD.still >= 1000 && !AD.on) {
     AD.on = true;
     if (!y.isMuted()) { y.mute(); AD.muted = true; }
+    AD.tries = (AD.tries || 0) + 1;
+    if (AD.tries <= 2) { const at = H.get(P.id)?.pos || 0; setTimeout(() => { try { y.loadVideoById({ videoId: P.id, startSeconds: at }); } catch {} }, 400); }
     cover.style.backgroundImage = `url(https://i.ytimg.com/vi/${P.id}/hqdefault.jpg)`; cover.hidden = false;
   } else if (AD.on && st === 1 && AD.still === 0) {
-    AD.on = false; cover.hidden = true;
+    AD.on = false; AD.tries = 0; cover.hidden = true;
     if (AD.muted) { y.unMute(); AD.muted = false; }
   }
 }, 250);
