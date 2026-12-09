@@ -718,7 +718,7 @@ const P = {
     // 101/150: l'autore non permette il video fuori da YouTube
     const id = this.id; if (!id) return;
     const m = $('#pmsg');
-    m.innerHTML = `<div class="blk" style="background-image:url(https://i.ytimg.com/vi/${id}/hqdefault.jpg)"><div><p>${code === 101 || code === 150 ? 'Questo video si vede solo su YouTube' : 'Il video non parte'}</p><button class="act on" id="pSk">${ico('play')}Prova con SkipCut</button></div></div>`;
+    m.innerHTML = `<div class="blk" style="background-image:url(https://i.ytimg.com/vi/${id}/hqdefault.jpg)"><div><p>${code === 101 || code === 150 ? 'YouTube non fa partire questo video qui' : 'Il video non parte'}</p><button class="act on" id="pSk">${ico('play')}Prova con SkipCut</button></div></div>`;
     m.hidden = false; $('#pSk').onclick = () => openSkipcut(id, true);
   },
   async dash(j, start) {
